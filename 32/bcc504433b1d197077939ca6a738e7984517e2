@@ -1,0 +1,50 @@
+crates/app/src/app/tests.rs
+  s_3ebc03e36183a7::t_c5803bd6b90985 232,576,622,632,665,704,728,749,775,807,824,858,871,912,948-949
+  s_3ebc03e36183a7::t_1e58c80e2094b7 213-231,233,543-575,577-621,623-631,633-664,666-703,705-727,729-748,750-774,776-806,808-823,825-857,859-870,872-911,913-947
+crates/app/src/app/mod.rs
+  s_3ebc03e36183a7::t_0da54ba44c7609 39-42,129-134,168-169,222-234,301-305,331-338,399-403,420-422,474,479-484,539
+crates/app/src/app/changes.rs
+  s_3ebc03e36183a7::t_0516baa09a0d12 659,661
+crates/app/src/app/files.rs
+  s_3ebc03e36183a7::t_fadc5fc13cc347 1-5,7-9,11-37,40-484,487-816,818-1293
+crates/app/src/app/icons.rs
+  s_3ebc03e36183a7::t_d21d43db707772 14-15
+crates/app/src/app/look.rs
+  s_3ebc03e36183a7::t_8f2a21bb326407 110-114
+crates/app/src/app/overview.rs
+  s_3ebc03e36183a7::t_6a869d2d9b64a7 253
+crates/app/src/app/sheets.rs
+  s_3ebc03e36183a7::t_9a77fdd8a086f3 130,408,640,648-695
+crates/app/src/app/shell.rs
+  s_3ebc03e36183a7::t_d253e8e2368793 25-32,69-70,75-76,94
+crates/app/src/app/ticket.rs
+  s_3ebc03e36183a7::t_ca5d0de96d86e0 426-427,429,433-436,470-472,474,546,574-585
+crates/app/src/demo.rs
+  s_3ebc03e36183a7::t_c720e820eeded0 176-177,261
+crates/core/src/checks.rs
+  s_3ebc03e36183a7::t_4041ff14657a3b 29,86,97,112-118,213-228
+crates/core/src/engine.rs
+  s_3ebc03e36183a7::t_41126df6f02103 359-361,386-387,425,429-450
+crates/core/src/git.rs
+  s_3ebc03e36183a7::t_4cbb6433523dd0 283-318,996-1008
+crates/core/src/model.rs
+  s_3ebc03e36183a7::t_24fbc858ae893c 226-227
+crates/core/tests/engine.rs
+  s_3ebc03e36183a7::t_3f9e36f5981b8a 386-464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "32bcc504433b1d197077939ca6a738e7984517e2",
+  "prompts": {},
+  "sessions": {
+    "s_3ebc03e36183a7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39d8c73e-dbda-445e-8b4f-f705fd965b62",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
