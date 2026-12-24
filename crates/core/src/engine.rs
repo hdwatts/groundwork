@@ -6,6 +6,7 @@
 use crate::bridge::{self, Bridge, Request};
 use crate::checks;
 use crate::git::{self, MergeResult};
+use crate::proposal;
 use crate::model::*;
 use crate::session::{self, Event, Session, Spec, Start};
 use crate::setup::Setup;
@@ -35,7 +36,7 @@ pub struct Config {
     /// Everything this profile owns: tickets, worktrees, socket.
     pub data: PathBuf,
     pub profile: String,
-    /// The program Claude Code calls back into: `groundwork hook` and `groundwork mcp`.
+    /// The program Claude Code calls back into: `groundwork hook`.
     pub app: PathBuf,
     pub claude: Option<PathBuf>,
     pub model: Option<String>,
@@ -635,7 +636,6 @@ impl Worker {
             model: self.config.model.clone(),
             system: SYSTEM.into(),
             settings: bridge::settings(&self.config.app, &self.socket, &self.token, id),
-            mcp: bridge::mcp(&self.config.app, &self.socket, &self.token, id),
         };
         match Session::start(spec, events) {
             Err(e) => self.fail(id, "Can't start Claude Code", format!("{e:#}")),
@@ -786,18 +786,31 @@ impl Worker {
 
     fn event(&mut self, id: &str, event: Event) {
         match event {
-            Event::Started { tools, .. } => {
+            Event::Started { .. } => {
                 if let Some((session, _)) = self.live(id).starting.take()
                     && let Some(t) = self.ticket(id)
                 {
                     t.session = Some(session);
                 }
-                self.ws.problem = (!tools).then(|| "Claude Code blocked Groundwork's tools".into());
+                self.ws.problem = None;
                 self.set_status(id, "Thinking");
             }
             Event::Text(text) => {
                 if let Some(t) = self.ticket(id) {
-                    t.transcript.push(Entry::Claude(text));
+                    let found = proposal::read(&text);
+                    t.by_claude.extend(found.chose);
+                    // The agent may propose lines while shaping. Once building has started they are
+                    // agreed, and an agent that could rewrite them could always finish.
+                    let agreed = t.state != State::Shaping;
+                    let text = if agreed && !found.lines.is_empty() { text } else { found.rest };
+                    for new in found.lines.into_iter().filter(|_| !agreed) {
+                        if !t.done_when.iter().any(|l| l.text == new.text) {
+                            t.done_when.push(new);
+                        }
+                    }
+                    if !text.is_empty() {
+                        t.transcript.push(Entry::Claude(text));
+                    }
                     t.status = "Thinking".into();
                 }
             }
@@ -875,55 +888,58 @@ impl Worker {
     }
 
     fn request(&mut self, request: Request, reply: Sender<Value>) {
-        match request {
-            Request::Hook { ticket, payload } => match payload["hook_event_name"].as_str() {
-                Some("PreToolUse") => {
-                    let _ = reply.send(match self.fence(&ticket, &payload) {
-                        Some(reason) => json!({ "hookSpecificOutput": {
-                            "hookEventName": "PreToolUse",
-                            "permissionDecision": "deny",
-                            "permissionDecisionReason": reason,
-                        }}),
-                        None => json!({}),
-                    });
-                }
-                Some("PermissionRequest") => self.ask_permission(ticket, &payload, reply),
-                _ => {
-                    let _ = reply.send(json!({}));
-                }
-            },
-            Request::Ask { ticket, text, options } => {
-                if self.peek(&ticket).is_none() || options.is_empty() {
-                    let _ = reply.send(Value::Null);
-                    return;
-                }
-                let question = Question { id: format!("q{}", self.next()), kind: QuestionKind::Decision, text, options };
-                self.wait(&ticket, Pending { question, rule: None, reply });
+        let Request { ticket, payload } = request;
+        match payload["hook_event_name"].as_str() {
+            Some("PreToolUse") if payload["tool_name"] == "AskUserQuestion" => self.ask(&ticket, &payload["tool_input"], reply),
+            Some("PreToolUse") => {
+                let _ = reply.send(self.fence(&ticket, &payload).map_or(json!({}), |reason| refusal(&reason)));
             }
-            Request::Lines { ticket, lines } => {
-                // The agent may propose lines while shaping. Once building has started they are agreed,
-                // and an agent that could rewrite them could always finish.
-                let answer = match self.ticket(&ticket) {
-                    Some(t) if t.state == State::Shaping => {
-                        for line in lines {
-                            let new = Line { result: Outcome::NotRun, ..line };
-                            if !t.done_when.iter().any(|l| l.text == new.text) {
-                                t.done_when.push(new);
-                            }
-                        }
-                        json!("Added. The person will see them.")
-                    }
-                    _ => json!("Not changed. Done when is agreed, and only the person can change it now."),
-                };
-                let _ = reply.send(answer);
-            }
-            Request::Chose { ticket, text } => {
-                if let Some(t) = self.ticket(&ticket) {
-                    t.by_claude.push(text);
-                }
-                let _ = reply.send(json!("Recorded."));
+            Some("PermissionRequest") => self.ask_permission(ticket, &payload, reply),
+            _ => {
+                let _ = reply.send(json!({}));
             }
         }
+    }
+
+    /// Claude Code's own question tool. The hook lets it run with the person's answers filled in.
+    fn ask(&mut self, id: &str, input: &Value, reply: Sender<Value>) {
+        let questions = input["questions"].as_array().cloned().unwrap_or_default();
+        let known = self.peek(id).is_some();
+        let mut waiting = vec![];
+        for q in &questions {
+            let text = q["question"].as_str().unwrap_or_default().to_string();
+            let options: Vec<Choice> = q["options"].as_array().into_iter().flatten().filter_map(|o| {
+                Some(Choice { label: o["label"].as_str()?.into(), detail: o["description"].as_str().unwrap_or_default().into() })
+            }).collect();
+            if !known || text.is_empty() || options.is_empty() {
+                let _ = reply.send(refusal("Each question needs a text and options."));
+                return;
+            }
+            let (tx, answer) = channel();
+            let question = Question { id: format!("q{}", self.next()), kind: QuestionKind::Decision, text: text.clone(), options };
+            waiting.push((text, answer, Pending { question, rule: None, reply: tx }));
+        }
+        let mut answers = vec![];
+        for (text, answer, pending) in waiting {
+            answers.push((text, answer));
+            self.wait(id, pending);
+        }
+        let mut input = input.clone();
+        thread::spawn(move || {
+            let mut all = serde_json::Map::new();
+            for (text, answer) in answers {
+                match answer.recv() {
+                    Ok(Value::String(label)) => all.insert(text, label.into()),
+                    _ => {
+                        let _ = reply.send(refusal("The question was withdrawn without an answer."));
+                        return;
+                    }
+                };
+            }
+            input["answers"] = all.into();
+            let _ = reply.send(json!({ "hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": input } }));
+        });
     }
 
     /// Keeps an agent's own editing tools out of other people's work. A shell command can still
@@ -1405,18 +1421,27 @@ const NO: &str = "No";
 const SYSTEM: &str = "\
 You are working on one ticket inside Groundwork, an app that runs several agents at once.
 - Groundwork runs the checks listed under Done when after you finish, and reports failures to you. Saying that something works does not count. Never weaken a test or a check to make it pass.
-- When two answers are reasonable in this repo and the person would notice the difference, ask with the `ask` tool from the groundwork server. Do not ask about things the repo already settles.
-- When you make a smaller choice yourself that the ticket does not cover, record it with the `chose` tool in one short sentence.
+- When two answers are reasonable in this repo and the person would notice the difference, ask with the AskUserQuestion tool, one question at a time. Do not ask about things the repo already settles.
+- When you make a smaller choice yourself that the ticket does not cover, put it in your last message in a block like this, which Groundwork takes out and shows separately:
+```chose
+- What you chose, and why if it is not obvious
+```
 - Work only in the current folder. Leave your changes uncommitted, and do not push. Groundwork commits and merges when the person says so.
 - Finish with one or two plain sentences on what changed.";
+
+fn refusal(reason: &str) -> Value {
+    json!({ "hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } })
+}
 
 fn shaping_message(request: &str) -> String {
     format!(
         "{request}\n\n---\nDon't change anything yet. Help me turn this into a clear ticket.\n\
          1. Look at how the code does similar things today, and tell me briefly, naming files.\n\
-         2. Ask me the few questions that really matter, one at a time, with the `ask` tool.\n\
-         3. Propose what must be true when this is done with the `done_when` tool: short lines, each with a command that proves it where possible.\n\
-         Then stop."
+         2. Ask me the few questions that really matter, one at a time, with the AskUserQuestion tool.\n\
+         3. Propose what must be true when this is done in a block exactly like this: short lines, each with a command that proves it where possible.\n\n{}\n\n\
+         Then stop.",
+        proposal::DONE_WHEN
     )
 }
 

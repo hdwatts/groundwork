@@ -1,11 +1,12 @@
-//! Runs fake-claude through `Session` and `Bridge`. The hook and the MCP server are the real
-//! helpers, started by fake-claude from the settings and MCP JSON the app would pass.
+//! Runs fake-claude through `Session` and `Bridge`. The hook is the real helper, started by
+//! fake-claude from the settings the app would pass.
 
 use groundwork_core::bridge::{self, Bridge, Request};
 use groundwork_core::model::{Check, LineKind};
+use groundwork_core::proposal;
 use groundwork_core::session::{Event, Session, Spec, Start};
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -39,7 +40,7 @@ impl Desk {
         desk
     }
 
-    /// No app: sessions run without its hooks and MCP server.
+    /// No app: sessions run without its hooks.
     fn alone() -> Desk {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let name = format!("gw{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
@@ -73,7 +74,6 @@ impl Desk {
             model: None,
             system: "Be brief.".into(),
             settings: if app { bridge::settings(Path::new(FAKE), &self.socket(), TOKEN, "7") } else { json!({}) },
-            mcp: if app { bridge::mcp(Path::new(FAKE), &self.socket(), TOKEN, "7") } else { json!({}) },
         }
     }
 
@@ -88,13 +88,8 @@ impl Desk {
 
     fn hooks(&self) -> Vec<Value> {
         let asked = self.asked.lock().unwrap();
-        asked.iter().filter_map(|r| match r {
-            Request::Hook { ticket, payload } => {
-                assert_eq!(ticket, "7");
-                Some(payload.clone())
-            }
-            _ => None,
-        }).collect()
+        assert!(asked.iter().all(|r| r.ticket == "7"));
+        asked.iter().map(|r| r.payload.clone()).collect()
     }
 }
 
@@ -159,14 +154,21 @@ fn decide(event: &str, allow: bool) -> Value {
 
 /// Answers one event and has no opinion about the rest.
 fn deciding(event: &'static str, allow: bool) -> Desk {
-    Desk::new(move |r| match r {
-        Request::Hook { payload, .. } if payload["hook_event_name"] == event => decide(event, allow),
-        _ => json!({}),
-    })
+    Desk::new(move |r| if r.payload["hook_event_name"] == event { decide(event, allow) } else { json!({}) })
 }
 
+/// The person picks this label. No opinion about anything else.
 fn says(answer: &'static str) -> Desk {
-    Desk::new(move |r| if matches!(r, Request::Ask { .. }) { json!(answer) } else { json!({}) })
+    Desk::new(move |r| {
+        if r.payload["tool_name"] != "AskUserQuestion" {
+            return json!({});
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let mut input = r.payload["tool_input"].clone();
+        let question = input["questions"][0]["question"].as_str().unwrap().to_string();
+        input["answers"] = json!({ question: answer });
+        json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": input}})
+    })
 }
 
 #[test]
@@ -174,7 +176,7 @@ fn an_edit_changes_the_file_and_reads_well() {
     let desk = Desk::alone();
     let talk = desk.start();
     let events = talk.turn("Add a line");
-    assert_eq!(events[0], Event::Started { mode: "auto".into(), model: "fake-model".into(), tools: false });
+    assert_eq!(events[0], Event::Started { mode: "auto".into(), model: "fake-model".into() });
     assert_eq!(events[1], Event::Text("I'll add a line to notes.txt.".into()));
     let Event::Tool { id, title, diff, .. } = &events[2] else { panic!("{events:#?}") };
     assert_eq!(title, "Wrote notes.txt");
@@ -303,14 +305,7 @@ fn only_the_person_can_open_the_socket() {
 
 #[test]
 fn a_question_waits_for_its_answer() {
-    let desk = Desk::new(|r| match r {
-        Request::Ask { text, options, .. } => {
-            assert_eq!(text, "Which rounding should invoices use?");
-            std::thread::sleep(Duration::from_millis(300));
-            json!(options[1].label)
-        }
-        _ => json!({}),
-    });
+    let desk = says("Half even");
     let events = desk.start().turn("fake:ask");
     assert_eq!(titles(&events)[0], "Asked: Which rounding should invoices use?");
     assert_eq!(message(&events), (true, "Done, with Half even."));
@@ -326,92 +321,12 @@ fn a_read_only_session_shapes_without_changing_anything() {
     let events = talk.turn("Round invoices");
     assert!(matches!(&events[0], Event::Started { mode, .. } if mode == "dontAsk"));
     assert_eq!(message(&events).1, "Ready to build, with Half up.");
-    {
-        let asked = desk.asked.lock().unwrap();
-        let lines = asked.iter().find_map(|r| if let Request::Lines { lines, .. } = r { Some(lines) } else { None }).unwrap();
-        assert_eq!(lines[0].check, Check::Command("test -f notes.txt".into()));
-        assert!(asked.iter().any(|r| matches!(r, Request::Chose { text, .. } if text.contains("notes.txt"))));
-    }
+    let proposed = events.iter().find_map(|e| if let Event::Text(t) = e { Some(proposal::read(t)).filter(|p| !p.lines.is_empty()) } else { None });
+    let proposed = proposed.unwrap();
+    assert_eq!(proposed.lines[0].check, Check::Command("test -f notes.txt".into()));
+    assert_eq!(proposed.chose, ["Kept the file name notes.txt"]);
     talk.turn("fake:edit");
     assert_eq!(desk.notes(), None);
-}
-
-/// The MCP helper with its input and output, as Claude Code runs it.
-struct Mcp {
-    child: std::process::Child,
-    stdin: Option<std::process::ChildStdin>,
-    lines: std::io::Lines<BufReader<std::process::ChildStdout>>,
-}
-
-impl Mcp {
-    fn start(socket: &Path) -> Mcp {
-        let entry = bridge::mcp(Path::new(FAKE), socket, TOKEN, "7")["mcpServers"]["groundwork"].clone();
-        let args = entry["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap());
-        let mut child = Command::new(FAKE).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        Mcp { stdin: child.stdin.take(), child, lines }
-    }
-
-    fn send(&mut self, id: Value, method: &str, params: Value) {
-        let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        writeln!(self.stdin.as_mut().unwrap(), "{message}").unwrap();
-    }
-
-    fn next(&mut self) -> Value {
-        serde_json::from_str(&self.lines.next().unwrap().unwrap()).unwrap()
-    }
-
-    fn close(mut self) {
-        drop(self.stdin.take());
-        assert_eq!(self.child.wait().unwrap().code(), Some(0));
-    }
-}
-
-fn question() -> Value {
-    let options = json!([{"label": "Yes", "detail": ""}, {"label": "No", "detail": ""}]);
-    json!({"name": "ask", "arguments": {"text": "Go?", "options": options}})
-}
-
-#[test]
-fn the_mcp_helper_speaks_the_protocol() {
-    let mut mcp = Mcp::start(Path::new("/nowhere"));
-    mcp.send(json!(0), "initialize", json!({"protocolVersion": "2025-06-18"}));
-    assert_eq!(mcp.next()["result"]["protocolVersion"], "2025-06-18");
-    mcp.send(json!(1), "initialize", json!({"protocolVersion": "2099-01-01"}));
-    assert_eq!(mcp.next()["result"]["protocolVersion"], "2025-11-25");
-    // A notification gets no answer, so the next line answers the list.
-    writeln!(mcp.stdin.as_mut().unwrap(), r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#).unwrap();
-    mcp.send(json!("list"), "tools/list", json!({}));
-    let list = mcp.next();
-    assert_eq!(list["id"], "list");
-    let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].clone()).collect();
-    assert_eq!(names, ["ask", "done_when", "chose"]);
-    mcp.send(json!(2), "resources/list", json!({}));
-    assert_eq!(mcp.next()["error"]["code"], -32601);
-    mcp.send(json!(3), "tools/call", json!({"name": "nope"}));
-    assert_eq!(mcp.next()["error"]["code"], -32602);
-    writeln!(mcp.stdin.as_mut().unwrap(), "oops").unwrap();
-    assert_eq!(mcp.next()["error"]["code"], -32700);
-    mcp.send(json!(4), "tools/call", question());
-    let answer = mcp.next();
-    assert_eq!((&answer["id"], &answer["result"]["isError"]), (&json!(4), &json!(true)));
-    assert!(answer["result"]["content"][0]["text"].as_str().unwrap().contains("not running"));
-    mcp.close();
-}
-
-#[test]
-fn ping_is_answered_while_a_question_is_open() {
-    let desk = Desk::new(|_| {
-        std::thread::sleep(Duration::from_millis(700));
-        json!("Yes")
-    });
-    let mut mcp = Mcp::start(&desk.socket());
-    mcp.send(json!("q"), "tools/call", question());
-    mcp.send(json!(2), "ping", json!({}));
-    assert_eq!(mcp.next(), json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
-    let answer = mcp.next();
-    assert_eq!((&answer["id"], &answer["result"]["content"][0]["text"]), (&json!("q"), &json!("Yes")));
-    mcp.close();
 }
 
 #[test]
