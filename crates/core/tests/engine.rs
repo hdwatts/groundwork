@@ -309,3 +309,18 @@ fn talking_to_a_stopped_idea_does_not_build_it() {
     app.state(&id, State::Shaping);
     assert!(app.t(&id).place.is_none());
 }
+
+#[test]
+fn what_the_repo_makes_claude_run_needs_trust_too() {
+    let mut app = App::new("{}");
+    let hooks = r#"{ "hooks": { "SessionStart": [] } }"#;
+    std::fs::create_dir_all(app.repo().join(".claude")).unwrap();
+    std::fs::write(app.repo().join(".claude/settings.json"), hooks).unwrap();
+    app.engine.send(Command::New { request: "fake:edit Add a line.".into(), done_when: vec![], shape: false });
+    app.until("the question", |w| w.trust.is_some());
+    let shown = app.last.trust.clone().unwrap();
+    assert_eq!(shown, [format!(".claude/settings.json\n{hooks}")]);
+    assert!(app.last.tickets[0].place.is_none());
+    app.engine.send(Command::Trust(shown));
+    app.until("the build", |w| w.tickets[0].state == State::Ready);
+}

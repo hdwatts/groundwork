@@ -35,6 +35,8 @@ pub struct Updated {
     pub conflicts: Vec<String>,
     /// The new `Place::base`.
     pub base: String,
+    /// What was committed, with the latest changes merged in. Empty when there are conflicts.
+    pub tree: String,
 }
 
 pub fn root(path: &Path) -> Result<PathBuf> {
@@ -177,7 +179,8 @@ pub fn merge(repo: &Path, place: &Place, message: &str, expected_tree: &str) -> 
 
 /// Commits the ticket's work on its branch, then merges the checkout's HEAD into it. `base` becomes that
 /// HEAD, so `diff` keeps showing only the ticket's changes, also while conflicts are open.
-pub fn update(repo: &Path, place: &Place) -> Result<Updated> {
+/// With `seen`, only that version is committed: anything newer was not looked at.
+pub fn update(repo: &Path, place: &Place, seen: Option<&str>) -> Result<Updated> {
     let work = &place.path;
     on_branch(place)?;
     let head = commit_at(repo, "HEAD")?.context("The repo has no commits yet")?;
@@ -187,17 +190,20 @@ pub fn update(repo: &Path, place: &Place) -> Result<Updated> {
             Some(merging) if is_ancestor(work, &merging, &head)? => merging,
             _ => place.base.clone(),
         };
-        return Ok(Updated { conflicts, base });
+        return Ok(Updated { conflicts, base, tree: String::new() });
     }
 
     let mine = parents(work)?;
     let now = tree(work)?;
+    if seen.is_some_and(|seen| seen != now) {
+        bail!("It changed since you looked");
+    }
     if mine.len() > 1 || now != text(&mut git(work, &["rev-parse", "HEAD^{tree}"]))? {
         let new = commit(work, &now, &mine, "Work in progress")?;
         move_branch(place, &mine[0], &new)?;
     }
     if is_ancestor(work, &head, "HEAD")? {
-        return Ok(Updated { conflicts, base: head });
+        return Ok(Updated { conflicts, base: head, tree: now });
     }
     // Git would replace ignored files here without a word, such as a copied .env the checkout now tracks.
     let (result, _) = trial_merge(work, "HEAD", &head)?;
@@ -219,7 +225,8 @@ pub fn update(repo: &Path, place: &Place) -> Result<Updated> {
         }
         return Err(failed("merge", &out));
     }
-    Ok(Updated { conflicts, base: head })
+    let tree = if conflicts.is_empty() { text(&mut git(work, &["rev-parse", "HEAD^{tree}"]))? } else { String::new() };
+    Ok(Updated { conflicts, base: head, tree })
 }
 
 pub fn diff(place: &Place) -> Result<Diff> {
@@ -1282,7 +1289,7 @@ mod tests {
         assert_eq!(merge(&w.repo, &w.place, "m", &checked).unwrap(), MergeResult::Changed);
         assert_eq!(before, (w.state(&w.repo), w.state(w.wt())));
 
-        let updated = update(&w.repo, &w.place).unwrap();
+        let updated = update(&w.repo, &w.place, None).unwrap();
         assert_eq!(updated.conflicts, [""; 0]);
         assert_eq!(merge(&w.repo, &w.place, "m", &checked).unwrap(), MergeResult::Changed, "checks must run again");
         w.merged();
@@ -1431,8 +1438,8 @@ mod tests {
         commit_all(&w.repo, "by the person");
         write(&w.repo, "loose", "not committed");
         let checkout = w.state(&w.repo).2;
-        let updated = update(&w.repo, &w.place).unwrap();
-        assert_eq!(updated, Updated { conflicts: vec![], base: sh(&w.repo, &["rev-parse", "HEAD"]) });
+        let updated = update(&w.repo, &w.place, None).unwrap();
+        assert_eq!(updated, Updated { conflicts: vec![], base: sh(&w.repo, &["rev-parse", "HEAD"]), tree: tree(w.wt()).unwrap() });
         assert_eq!(w.state(&w.repo).2, checkout);
         assert_eq!(diff(&w.place).unwrap().files.len(), 2, "the old base would show the person's change");
         w.place.base = updated.base.clone();
@@ -1440,7 +1447,7 @@ mod tests {
         assert_eq!(files, ["mine"]);
         assert_eq!(read(w.wt().join("theirs")), "2");
         assert_eq!(sh(w.wt(), &["status", "--porcelain"]), "");
-        assert_eq!(update(&w.repo, &w.place).unwrap(), updated, "again changes nothing");
+        assert_eq!(update(&w.repo, &w.place, None).unwrap(), updated, "again changes nothing");
         w.merged();
         assert_eq!(sh(&w.repo, &["log", "-1", "--format=%s"]), "Add things");
         assert_eq!(read(w.repo.join("loose")), "not committed");
@@ -1455,9 +1462,9 @@ mod tests {
         write(&w.repo, "b", "person");
         commit_all(&w.repo, "by the person");
         let head = sh(&w.repo, &["rev-parse", "HEAD"]);
-        let expected = Updated { conflicts: vec!["a.txt".into()], base: head.clone() };
-        assert_eq!(update(&w.repo, &w.place).unwrap(), expected);
-        assert_eq!(update(&w.repo, &w.place).unwrap(), expected, "again while open");
+        let expected = Updated { conflicts: vec!["a.txt".into()], base: head.clone(), tree: String::new() };
+        assert_eq!(update(&w.repo, &w.place, None).unwrap(), expected);
+        assert_eq!(update(&w.repo, &w.place, None).unwrap(), expected, "again while open");
         w.place.base = head;
         let files: Vec<String> = diff(&w.place).unwrap().files.into_iter().map(|f| f.path).collect();
         assert_eq!(files, ["a.txt", "mine"]);
@@ -1481,7 +1488,7 @@ mod tests {
         write(w.wt(), "b", "agent\n");
         fs::remove_file(w.repo.join("b")).unwrap();
         commit_all(&w.repo, "deleted by the person");
-        assert_eq!(update(&w.repo, &w.place).unwrap().conflicts, ["b"]);
+        assert_eq!(update(&w.repo, &w.place, None).unwrap().conflicts, ["b"]);
         assert_eq!(w.merge().unwrap(), MergeResult::Conflicts(vec!["b".into()]));
         sh(w.wt(), &["add", "b"]);
         w.merged();
@@ -1493,7 +1500,7 @@ mod tests {
         let w = world(&[(".gitignore", "ignored\n")]);
         write(&w.repo, "b", "b");
         commit_all(&w.repo, "more");
-        update(&w.repo, &w.place).unwrap();
+        update(&w.repo, &w.place, None).unwrap();
         assert_eq!(sh(w.wt(), &["rev-parse", "HEAD"]), sh(&w.repo, &["rev-parse", "HEAD"]));
 
         write(w.wt(), "mine", "agent");
@@ -1501,7 +1508,7 @@ mod tests {
         write(&w.repo, "ignored", "now tracked");
         sh(&w.repo, &["add", "-f", "ignored"]);
         sh(&w.repo, &["commit", "-qm", "track it"]);
-        let result = update(&w.repo, &w.place);
+        let result = update(&w.repo, &w.place, None);
         assert!(result.is_err(), "{result:?}");
         assert_eq!(read(w.wt().join("ignored")), "local");
         assert_eq!(read(w.wt().join("mine")), "agent");

@@ -533,7 +533,11 @@ impl Shell {
     }
 
     fn answer(&mut self, id: &str, choice: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(q) = self.ticket(id).and_then(|t| t.question.as_ref())
+        // A key or click meant for something else must not answer a question that just appeared.
+        let seen = self.asked.get(id).is_some_and(|(_, at)| settled(*at, ANSWER, cx))
+            && self.opened.is_none_or(|at| settled(at, ANSWER, cx));
+        if seen
+            && let Some(q) = self.ticket(id).and_then(|t| t.question.as_ref())
             && choice < q.options.len()
         {
             self.send(Command::Answer {
@@ -564,12 +568,6 @@ impl Shell {
             }
         };
         if let Some(id) = id {
-            // A key meant for something else must not answer a question that just appeared.
-            let seen = self.asked.get(&id).is_some_and(|(_, at)| settled(*at, ANSWER, cx))
-                && self.opened.is_none_or(|at| settled(at, ANSWER, cx));
-            if !seen {
-                return;
-            }
             self.answer(&id, answer.0, window, cx);
         }
     }

@@ -56,7 +56,7 @@ enum Msg {
     Checked { ticket: TicketId, run: u64, line: usize, outcome: Outcome },
     /// `tree` is the worktree after the last check.
     ChecksDone { ticket: TicketId, run: u64, merge: bool, tree: Result<String> },
-    ReadyToMerge { ticket: TicketId, run: u64, result: Result<(git::Updated, String)> },
+    ReadyToMerge { ticket: TicketId, run: u64, result: Result<git::Updated> },
     Merged(TicketId, Result<MergeResult>),
     Discarded(TicketId, Result<()>),
     Quit,
@@ -116,7 +116,7 @@ impl Engine {
                 repo_name: name,
                 tickets,
                 usage: Usage::default(),
-                trust: untrusted(&config.data, &setup),
+                trust: untrusted(&config.data, &config.repo, &setup),
                 problem: claude.is_none().then(|| "Claude Code not found".to_string()),
             },
             claude,
@@ -186,6 +186,8 @@ struct Live {
     /// Checks and merges in progress. Results from an older one are ignored.
     job: u64,
     preparing: bool,
+    /// The version to merge once its checks pass.
+    approved: String,
     /// Set while git changes the person's branch, which can't be taken back halfway.
     merging: bool,
 }
@@ -482,6 +484,13 @@ impl Worker {
     }
 
     fn start_waiting(&mut self) {
+        // The repo may have changed since the last ticket, by a pull for example.
+        if !self.queue.is_empty() {
+            self.ws.trust = untrusted(&self.config.data, &self.repo, &self.setup);
+            if self.ws.trust.is_some() {
+                return;
+            }
+        }
         while let Some(id) = self.queue.front().cloned() {
             let running = self
                 .ws
@@ -1036,6 +1045,7 @@ impl Worker {
 
     fn checks_done(&mut self, id: &str, merge: bool, tree: Result<String>) {
         self.live(id).checks = None;
+        let approved = std::mem::take(&mut self.live(id).approved);
         let Some(t) = self.peek(id) else { return };
         let failed: Vec<(String, String)> = t
             .done_when
@@ -1050,10 +1060,10 @@ impl Worker {
             if merge {
                 match tree {
                     Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
-                    Ok(tree) if self.peek(id).is_some_and(|t| proven_for(t, &tree)) => self.finish_merge(id, tree),
+                    Ok(tree) if tree == approved && self.peek(id).is_some_and(|t| proven_for(t, &tree)) => self.finish_merge(id, tree),
                     Ok(_) => {
                         self.set(id, State::Ready, "Changed while checking");
-                        self.note(id, "Not merged. A check changed files, so its result no longer counts");
+                        self.note(id, "Not merged. Files changed during the checks, so the result no longer counts");
                     }
                 }
             } else {
@@ -1107,13 +1117,13 @@ impl Worker {
                 return;
             }
         };
-        if seen == setup.commands()
-            && let Err(e) = std::fs::write(self.config.data.join(TRUSTED), json!(seen).to_string())
+        if seen == runs(&self.repo, &setup)
+            && let Err(e) = save_private(&self.config.data.join(TRUSTED), &json!(seen).to_string())
         {
             self.ws.problem = Some(format!("Can't save: {e}"));
             return;
         }
-        self.ws.trust = untrusted(&self.config.data, &setup);
+        self.ws.trust = untrusted(&self.config.data, &self.repo, &setup);
         if self.ws.trust.is_none() {
             self.setup = setup;
         }
@@ -1132,25 +1142,18 @@ impl Worker {
         self.live(id).job = run;
         let (tx, repo, ticket) = (self.tx.clone(), self.repo.clone(), id.to_string());
         thread::spawn(move || {
-            // What was read on screen, or nothing. Anything that changed since must be looked at again.
-            let unchanged = match seen {
-                None => Ok(()),
-                Some(seen) => git::tree(&place.path).and_then(|now| {
-                    if now == seen { Ok(()) } else { Err(anyhow!("It changed since you looked")) }
-                }),
-            };
-            let result = unchanged.and_then(|()| git::update(&repo, &place)).and_then(|u| Ok((u, git::tree(&place.path)?)));
+            let result = git::update(&repo, &place, seen.as_deref());
             let _ = tx.send(Msg::ReadyToMerge { ticket, run, result });
         });
     }
 
-    fn ready_to_merge(&mut self, id: &str, result: Result<(git::Updated, String)>) {
-        if let (Ok((updated, _)), Some(place)) = (&result, self.ticket(id).and_then(|t| t.place.as_mut())) {
+    fn ready_to_merge(&mut self, id: &str, result: Result<git::Updated>) {
+        if let (Ok(updated), Some(place)) = (&result, self.ticket(id).and_then(|t| t.place.as_mut())) {
             place.base = updated.base.clone();
         }
         match result {
             Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
-            Ok((updated, _)) if !updated.conflicts.is_empty() => {
+            Ok(updated) if !updated.conflicts.is_empty() => {
                 let files = updated.conflicts;
                 self.note(id, format!("Conflicts: {}", files.join(", ")));
                 self.set(id, State::Working, "Resolving conflicts");
@@ -1163,8 +1166,15 @@ impl Worker {
                     false,
                 );
             }
-            Ok((_, tree)) => {
-                if self.peek(id).is_some_and(|t| proven_for(t, &tree)) { self.finish_merge(id, tree) } else { self.check(id, true) }
+            Ok(updated) => {
+                let tree = updated.tree;
+                if self.peek(id).is_some_and(|t| proven_for(t, &tree)) {
+                    self.finish_merge(id, tree);
+                } else {
+                    // The checks decide about exactly this version, not about what the folder holds by then.
+                    self.live(id).approved = tree;
+                    self.check(id, true);
+                }
             }
         }
     }
@@ -1198,7 +1208,7 @@ impl Worker {
                 // The merge may have changed how copies are prepared.
                 match Setup::load(&self.repo) {
                     Ok(setup) => {
-                        self.ws.trust = untrusted(&self.config.data, &setup);
+                        self.ws.trust = untrusted(&self.config.data, &self.repo, &setup);
                         if self.ws.trust.is_none() {
                             self.setup = setup;
                         }
@@ -1245,12 +1255,39 @@ fn proven_for(t: &Ticket, tree: &str) -> bool {
 
 const TRUSTED: &str = "trusted.json";
 
-/// The setup's commands, unless there are none or the person already trusted exactly these.
-fn untrusted(data: &Path, setup: &Setup) -> Option<Vec<String>> {
-    let commands = setup.commands();
+/// Files that make Claude Code itself run commands. It does not ask about them when it runs without a terminal.
+const CLAUDE_FILES: [&str; 3] = [".claude/settings.json", ".claude/settings.local.json", ".mcp.json"];
+
+/// Everything this repo can make this Mac run by itself, as shown when asking for trust.
+fn runs(repo: &Path, setup: &Setup) -> Vec<String> {
+    let mut all = setup.commands();
+    for name in CLAUDE_FILES {
+        match std::fs::read(repo.join(name)) {
+            Ok(text) => all.push(format!("{name}\n{}", String::from_utf8_lossy(&text).trim_end())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => all.push(format!("{name}\n{e}")),
+        }
+    }
+    all
+}
+
+/// What the repo runs, unless that is nothing or the person already trusted exactly this.
+fn untrusted(data: &Path, repo: &Path, setup: &Setup) -> Option<Vec<String>> {
+    let all = runs(repo, setup);
     let trusted: Option<Vec<String>> =
         std::fs::read(data.join(TRUSTED)).ok().and_then(|t| serde_json::from_slice(&t).ok());
-    (!commands.is_empty() && trusted.as_ref() != Some(&commands)).then_some(commands)
+    (!all.is_empty() && trusted.as_ref() != Some(&all)).then_some(all)
+}
+
+/// Settings can hold keys, so only the person can read the copy.
+fn save_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let new = path.with_extension("new");
+    let _ = std::fs::remove_file(&new);
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&new)?;
+    file.write_all(text.as_bytes())?;
+    std::fs::rename(&new, path)
 }
 
 const ONCE: &str = "Once";
