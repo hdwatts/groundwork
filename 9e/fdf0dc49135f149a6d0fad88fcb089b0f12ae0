@@ -1,0 +1,25 @@
+crates/core/tests/engine.rs
+  s_5f63fa31c889c4::t_58ec629550b021 327-341
+crates/core/src/engine.rs
+  s_5f63fa31c889c4::t_58ec629550b021 567-578,1132,1272-1274,1276-1278,1280,1283-1300,1303-1317,1322-1326
+crates/core/src/git.rs
+  s_5f63fa31c889c4::t_58ec629550b021 343-356
+tools/start.sh
+  s_5f63fa31c889c4::t_268025c913af55 1-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9efdf0dc49135f149a6d0fad88fcb089b0f12ae0",
+  "prompts": {},
+  "sessions": {
+    "s_5f63fa31c889c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12431e5e-d61f-4577-bfd1-fdf161bf77e1",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
