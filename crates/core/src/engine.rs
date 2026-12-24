@@ -560,17 +560,18 @@ impl Worker {
     }
 
     /// Whether everything Claude Code would pick up in `dir` is what the person trusted.
-    fn vetted(&self, dir: &Path) -> anyhow::Result<()> {
+    fn vetted(&self, dir: &Path, base: Option<&str>) -> anyhow::Result<()> {
         let known = trusted(&self.config.data);
         let here = claude_runs(dir)?;
-        let name = |r: &String| r.split([' ', '\n']).next().unwrap_or_default().to_string();
-        let mut wrong: Vec<String> = here.iter().filter(|r| !known.contains(r)).map(name).collect();
-        // Settings can also forbid things, so a copy without them is not the same.
-        let here: Vec<String> = here.iter().map(name).collect();
-        let gone = |f: &&&str| {
-            known.iter().any(|k| k.starts_with(&format!("{f}\n"))) && !here.iter().any(|h| h == **f) && git::is_tracked(&self.repo, f)
-        };
-        wrong.extend(CLAUDE_FILES.iter().filter(gone).map(|f| f.to_string()));
+        let mut wrong: Vec<&str> = here.iter().filter(|r| !known.contains(r)).map(|r| claude_file(r).unwrap_or(r)).collect();
+        // Settings and hooks can also forbid things, so a copy without them is not the same.
+        let here: Vec<&str> = here.iter().filter_map(|r| claude_file(r)).collect();
+        for file in known.iter().filter_map(|r| claude_file(r)).filter(|f| !here.contains(f)) {
+            // Files outside git, such as settings.local.json, never were in a ticket's copy.
+            if git::has_file(&self.repo, base.unwrap_or("HEAD"), file)? {
+                wrong.push(file);
+            }
+        }
         if wrong.is_empty() { Ok(()) } else { Err(anyhow!(wrong.join(", "))) }
     }
 
@@ -592,7 +593,8 @@ impl Worker {
             (None, false) => return self.fail(id, "No working copy", "Discard this ticket and start again"),
         };
         // The last moment before Claude Code reads them, and in the folder it reads them from.
-        if let Err(e) = self.vetted(&cwd) {
+        let base = t.place.as_ref().map(|p| p.base.clone());
+        if let Err(e) = self.vetted(&cwd, base.as_deref()) {
             return self.not_trusted(id, &e);
         }
         let Some(t) = self.peek(id) else { return };
@@ -673,8 +675,9 @@ impl Worker {
         }
         // Claude Code reads its settings again while it runs.
         if self.live.get(id).is_some_and(|l| l.session.is_some()) {
-            let cwd = self.peek(id).and_then(|t| t.place.as_ref()).map_or_else(|| self.repo.clone(), |p| p.path.clone());
-            if let Err(e) = self.vetted(&cwd) {
+            let place = self.peek(id).and_then(|t| t.place.clone());
+            let cwd = place.as_ref().map_or(&self.repo, |p| &p.path);
+            if let Err(e) = self.vetted(cwd, place.as_ref().map(|p| p.base.as_str())) {
                 return self.not_trusted(id, &e);
             }
         }
@@ -927,8 +930,10 @@ impl Worker {
         let place = self.peek(id)?.place.as_ref();
         let base = place.map(|p| p.path.as_path()).unwrap_or(&self.repo);
         let target = resolve(&base.join(path));
-        if place.is_some_and(|p| target.starts_with(resolve(&p.path))) {
-            return None;
+        if let Some(inside) = place.and_then(|p| target.strip_prefix(resolve(&p.path)).ok()) {
+            // The Mac's file system ignores case.
+            let inside = inside.to_string_lossy().to_lowercase();
+            return is_claude_file(&inside).then(|| format!("{path} changes what Claude Code runs. Only the person edits it."));
         }
         let forbidden = [&self.repo, &self.config.data];
         forbidden
@@ -1299,6 +1304,19 @@ const CLAUDE_FILES: [&str; 3] = [".claude/settings.json", ".claude/settings.loca
 /// Folders whose files can carry commands too: scripts, and the headers of agents, skills and commands.
 const CLAUDE_FOLDERS: [&str; 5] = [".claude/agents", ".claude/commands", ".claude/hooks", ".claude/plugins", ".claude/skills"];
 const MOST_CLAUDE_FILES: usize = 2_000;
+
+fn is_claude_file(path: &str) -> bool {
+    CLAUDE_FILES.contains(&path) || CLAUDE_FOLDERS.iter().any(|f| Path::new(path).starts_with(f))
+}
+
+/// The file an entry of `claude_runs` is about. The setup's own commands have none.
+fn claude_file(entry: &str) -> Option<&str> {
+    let file = match entry.split_once('\n') {
+        Some((name, _)) => name,
+        None => entry.rsplit_once(' ')?.0,
+    };
+    is_claude_file(file).then_some(file)
+}
 
 /// What Claude Code would pick up by itself when started in `dir`: settings in full, other files by their hash.
 fn claude_runs(dir: &Path) -> anyhow::Result<Vec<String>> {

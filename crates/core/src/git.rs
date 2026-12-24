@@ -340,8 +340,9 @@ fn text(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(line(ok(command)?))?)
 }
 
-pub fn is_tracked(repo: &Path, file: &str) -> bool {
-    git(repo, &["ls-files", "--error-unmatch", "--", file]).output().is_ok_and(|o| o.status.success())
+/// Whether a commit has this file.
+pub fn has_file(repo: &Path, commit: &str, file: &str) -> Result<bool> {
+    Ok(!ok(&mut git(repo, &["ls-tree", "--name-only", "-z", commit, "--", file]))?.is_empty())
 }
 
 /// The content hash of each file, in order. Links are followed.

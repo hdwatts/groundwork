@@ -357,3 +357,20 @@ fn deleting_trusted_settings_is_noticed() {
     app.engine.send(Command::Say(id, "fake:edit More.".into()));
     app.until("the refusal", |w| w.tickets[0].status == "Not trusted");
 }
+
+#[test]
+fn deleting_a_trusted_hook_is_noticed() {
+    let mut app = App::new("{}");
+    std::fs::create_dir_all(app.repo().join(".claude/hooks")).unwrap();
+    std::fs::write(app.repo().join(".claude/hooks/no push.sh"), "exit 2").unwrap();
+    git(&app.repo(), &["add", "-A"]);
+    git(&app.repo(), &["commit", "-qm", "settings"]);
+    app.engine.send(Command::New { request: "fake:edit Add a line.".into(), done_when: vec![], shape: false });
+    app.until("the question", |w| w.trust.is_some());
+    app.engine.send(Command::Trust(app.last.trust.clone().unwrap()));
+    app.until("the build", |w| w.tickets[0].state == State::Ready);
+    let id = app.last.tickets[0].id.clone();
+    std::fs::remove_file(app.t(&id).place.as_ref().unwrap().path.join(".claude/hooks/no push.sh")).unwrap();
+    app.engine.send(Command::Say(id, "fake:edit More.".into()));
+    app.until("the refusal", |w| w.tickets[0].status == "Not trusted");
+}
