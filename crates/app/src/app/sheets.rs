@@ -127,6 +127,7 @@ impl Shell {
             Sheet::Output { ticket, line } => (70., 720., self.output_sheet(&ticket, line, cx)?),
             Sheet::Discard(id) => (150., 420., self.discard_sheet(&id, cx)?),
             Sheet::Lines(id) => (70., 760., self.lines_sheet(&id, cx)?),
+            Sheet::Unsaved(then) => (150., 460., self.unsaved_sheet(&then, cx)),
         };
         // A stray click must not throw away edits.
         let keep = matches!(self.sheet, Some(Sheet::Lines(_)));
@@ -404,7 +405,7 @@ impl Shell {
                 h_flex()
                     .justify_end()
                     .gap(px(8.))
-                    .child(btn("trust-quit", "Quit", Tone::Plain, cx).on_click(|_, _, cx| cx.quit()))
+                    .child(btn("trust-quit", "Quit", Tone::Plain, cx).on_click(cx.listener(|this, _, window, cx| this.guard(After::Quit, window, cx))))
                     .child(
                         usable(btn("trust", "Trust", Tone::Primary, cx), read)
                             .on_click(cx.listener(|this, _, _, cx| this.trust_shown(cx))),
@@ -636,12 +637,60 @@ impl Shell {
                             btn("discard-now", "Discard", Tone::Bad, cx).on_click(cx.listener(
                                 move |this, _, window, cx| {
                                     this.close_sheet(window, cx);
-                                    this.send(Command::Discard(id.clone()));
+                                    this.guard(After::Discard(id.clone()), window, cx);
                                 },
                             )),
                         ),
                 )
                 .into_any_element(),
         )
+    }
+
+    fn unsaved_sheet(&self, then: &After, cx: &mut Context<Self>) -> AnyElement {
+        let files = self.unsaved(then);
+        let tickets: std::collections::HashSet<_> = files.iter().map(|(id, _)| id).collect();
+        let several = tickets.len() > 1;
+        let names: Vec<String> = files.iter().map(|(_, path)| exact(path)).collect();
+        let rows = files.iter().map(|(id, path)| {
+            let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (d, n));
+            h_flex()
+                .gap(px(8.))
+                .line_height(px(21.))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(exact(name)))
+                .child(div().flex_1().min_w_0().truncate().text_color(c(DIM)).child(exact(dir)))
+                .when(several, |d| {
+                    d.children(self.ticket(id).map(|t| div().text_color(c(SOFT)).truncate().child(t.title.clone())))
+                })
+        });
+        v_flex()
+            .id("unsaved")
+            .role(Role::Group)
+            .test_support()
+            .aria_label(names.join(", "))
+            .p(px(18.))
+            .gap(px(2.))
+            .text_size(px(14.))
+            .children(rows)
+            .child(
+                h_flex()
+                    .pt(px(14.))
+                    .gap(px(8.))
+                    .justify_end()
+                    .child(
+                        btn("unsaved-cancel", "Cancel", Tone::Plain, cx)
+                            .tooltip_with_action("Cancel", &Back, Some(KEYS))
+                            .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        btn("unsaved-drop", "Don’t Save", Tone::Bad, cx)
+                            .on_click(cx.listener(|this, _, window, cx| this.dont_save(window, cx))),
+                    )
+                    .child(
+                        btn("unsaved-save", "Save", Tone::Primary, cx)
+                            .on_click(cx.listener(|this, _, window, cx| this.save_all(window, cx))),
+                    ),
+            )
+            .into_any_element()
     }
 }

@@ -173,7 +173,8 @@ impl Inside {
             | Command::Comment(id, _)
             | Command::SendBack(id)
             | Command::Merge(id, _)
-            | Command::Discard(id) => id.clone(),
+            | Command::Discard(id)
+            | Command::Saved(id) => id.clone(),
             Command::Answer { ticket, .. } | Command::Looked { ticket, .. } => ticket.clone(),
         };
         let Some(ix) = self.ws.tickets.iter().position(|t| t.id == id) else {
@@ -257,6 +258,7 @@ impl Inside {
             Command::Discard(_) => {
                 self.ws.tickets.remove(ix);
             }
+            Command::Saved(_) => t.done_when.iter_mut().for_each(|l| l.result = Outcome::NotRun),
             Command::New { .. } | Command::Trust(_) => {}
         }
     }

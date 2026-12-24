@@ -543,7 +543,7 @@ impl Shell {
         }
         if parts::finished(t) {
             all = all.child(
-                merge_button("merge", t, cx).on_click(sends(Command::Merge(t.id.clone(), None), cx)),
+                merge_button("merge", t, cx).on_click(merges(&t.id, None, cx)),
             );
         }
         if t.approved

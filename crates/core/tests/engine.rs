@@ -383,3 +383,82 @@ fn a_ticket_without_changes_is_not_ready() {
     assert_eq!(app.t(&id).state, State::Stopped);
     assert!(app.t(&id).done_when.iter().all(|l| l.result == Outcome::NotRun));
 }
+
+#[test]
+fn saving_a_file_by_hand_makes_proven_lines_stale() {
+    let mut app = App::new(PASSES);
+    let id = app.new_ticket("fake:edit Add a line to the notes.", false);
+    app.state(&id, State::Ready);
+    assert!(app.t(&id).all_proven());
+    assert_eq!(app.t(&id).status, "Ready");
+    app.engine.send(Command::Saved(id.clone()));
+    let n = app.t(&id).done_when.len();
+    let wanted = id.clone();
+    let status = format!("Ready, {n} not proven");
+    app.until("results cleared", move |w| w.tickets.iter().any(|t| t.id == wanted && t.status == status));
+    assert!(app.t(&id).done_when.iter().all(|l| l.result == Outcome::NotRun));
+    assert_eq!(app.t(&id).state, State::Ready);
+}
+
+/// A check slow enough to save in the middle of it.
+const SLOW: &str = r#"{ "checks": ["test $(wc -l < notes.txt) -gt 1", "sleep 3"] }"#;
+
+impl App {
+    fn status(&mut self, id: &str, status: &str) {
+        let (wanted, status) = (id.to_string(), status.to_string());
+        self.until(&status.clone(), move |w| w.tickets.iter().any(|t| t.id == wanted && t.status == status));
+    }
+
+    /// Nothing changes the ticket for a while.
+    fn stays(&mut self, id: &str, for_: Duration) {
+        let before = (self.t(id).state, self.t(id).status.clone(), self.t(id).proven());
+        let end = Instant::now() + for_;
+        while let Ok(w) = self.snapshots.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            self.last = w;
+            let t = self.t(id);
+            assert_eq!((t.state, t.status.clone(), t.proven()), before);
+        }
+    }
+}
+
+#[test]
+fn a_save_in_the_middle_of_a_check_settles_the_ticket() {
+    let mut app = App::new(SLOW);
+    let id = app.new_ticket("fake:edit Add a line to the notes.", false);
+    let wanted = id.clone();
+    app.until("the slow check runs", move |w| {
+        w.tickets.iter().any(|t| t.id == wanted && t.state == State::Checking && t.proven() == 1)
+    });
+    app.engine.send(Command::Saved(id.clone()));
+    let n = app.t(&id).done_when.len();
+    app.status(&id, &format!("Ready, {n} not proven"));
+    assert_eq!(app.t(&id).state, State::Ready);
+    // The check that was running reports nothing after all.
+    app.stays(&id, Duration::from_secs(4));
+}
+
+#[test]
+fn a_save_during_the_checks_of_a_merge_calls_the_merge_off() {
+    let mut app = App::new(SLOW);
+    let id = app.new_ticket("fake:edit Add a line to the notes.", false);
+    app.state(&id, State::Ready);
+    // The branch moves on, so the merge has to check the updated version first.
+    std::fs::write(app.repo().join("other.txt"), "other\n").unwrap();
+    git(&app.repo(), &["add", "other.txt"]);
+    git(&app.repo(), &["commit", "-qm", "other"]);
+    let head = git(&app.repo(), &["rev-parse", "HEAD"]);
+    app.engine.send(Command::Merge(id.clone(), None));
+    let wanted = id.clone();
+    app.until("the merge checks", move |w| {
+        w.tickets.iter().any(|t| t.id == wanted && t.state == State::Checking && t.status == "Checking")
+    });
+    app.engine.send(Command::Saved(id.clone()));
+    let n = app.t(&id).done_when.len();
+    app.status(&id, &format!("Ready, {n} not proven"));
+    assert!(matches!(app.t(&id).transcript.last(), Some(Entry::Note(n)) if n == "Not merged. A file was saved"));
+    app.stays(&id, Duration::from_secs(4));
+    assert_eq!(git(&app.repo(), &["rev-parse", "HEAD"]), head, "the person's branch is untouched");
+    // The update the merge brought in is the new base, so the diff shows only the ticket's work.
+    let diff = app.engine.diff(&id).unwrap();
+    assert_eq!(diff.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["notes.txt"]);
+}

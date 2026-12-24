@@ -22,6 +22,14 @@ impl Render for Shell {
             (Some(_), Tab::Files) => self.files_tab(window, cx).into_any_element(),
             (Some(_), Tab::Terminal) => self.terminal_tab(window, cx).into_any_element(),
         };
+        let sheet = self.sheet_layer(window, cx);
+        let trust = self.trust_layer(cx);
+        // Asking about unsaved files must be answerable even while trust covers the window.
+        let layers: Vec<AnyElement> = if matches!(self.sheet, Some(Sheet::Unsaved(_))) {
+            trust.into_iter().chain(sheet).collect()
+        } else {
+            sheet.into_iter().chain(trust).collect()
+        };
         v_flex()
             .id("groundwork")
             .key_context(KEYS)
@@ -58,11 +66,14 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ShowChanges, window, cx| {
                 this.show_tab(Tab::Changes, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &SaveFile, window, cx| this.save_file(false, window, cx)))
+            .on_action(cx.listener(|this, _: &FindFile, window, cx| this.find_file(window, cx)))
             .on_action(cx.listener(Self::on_stop))
             .on_action(cx.listener(Self::on_back))
             .on_action(cx.listener(Self::on_submit))
             .on_action(cx.listener(Self::on_answer))
-            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.guard(After::CloseWindow, window, cx)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.guard(After::Quit, window, cx)))
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .child(self.toolbar(cx))
             .child(
@@ -80,8 +91,7 @@ impl Render for Shell {
                 ),
             )
             .child(self.status_bar(cx))
-            .children(self.sheet_layer(window, cx))
-            .children(self.trust_layer(cx))
+            .children(layers)
     }
 }
 

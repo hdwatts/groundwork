@@ -250,7 +250,7 @@ impl Shell {
                         )
                         .child(
                             merge_button(SharedString::from(format!("merge-{}", t.id)), t, cx)
-                                .on_click(sends(Command::Merge(t.id.clone(), None), cx)),
+                                .on_click(merges(&t.id, None, cx)),
                         ),
                 )
             })
