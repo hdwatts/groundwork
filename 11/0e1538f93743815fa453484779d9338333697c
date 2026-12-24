@@ -1,0 +1,24 @@
+crates/core/src/engine.rs
+  s_5f63fa31c889c4::t_2f3e5fb697e340 2-4,6-21,28-346,353-1290
+  s_5f63fa31c889c4::t_d0fe0781051a35 347-352
+.groundwork/setup.json
+  s_5f63fa31c889c4::t_7b9e5f60e3ee21 5
+crates/core/src/model.rs
+  s_5f63fa31c889c4::t_94d01be1abdf8d 220-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "110e1538f93743815fa453484779d9338333697c",
+  "prompts": {},
+  "sessions": {
+    "s_5f63fa31c889c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12431e5e-d61f-4577-bfd1-fdf161bf77e1",
+        "model": "unknown"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
