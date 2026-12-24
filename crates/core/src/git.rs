@@ -340,6 +340,10 @@ fn text(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(line(ok(command)?))?)
 }
 
+pub fn is_tracked(repo: &Path, file: &str) -> bool {
+    git(repo, &["ls-files", "--error-unmatch", "--", file]).output().is_ok_and(|o| o.status.success())
+}
+
 /// The content hash of each file, in order. Links are followed.
 pub fn hashes(dir: &Path, files: &[PathBuf]) -> Result<Vec<String>> {
     if files.is_empty() {

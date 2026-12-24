@@ -100,3 +100,8 @@ pub fn mcp(app: &Path, socket: &Path, token: &str, ticket: &str) -> Value;      
 pub fn run_hook(socket: &Path, token: &str, ticket: &str) -> i32;                // stdin to socket to stdout. If the app cannot be reached: deny
 pub fn run_mcp(socket: &Path, token: &str, ticket: &str) -> i32;                 // MCP over stdio
 ```
+
+## Starting it
+
+`tools/start.sh` opens the installed app on this repo. `tools/start.sh --update` first builds it again from the checkout, after merging tickets; the one before stays as `target-app/groundwork.previous`.
+`tools/try.sh <script>` runs the whole app on a throwaway repo with the stand-in for Claude Code.

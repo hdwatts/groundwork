@@ -291,7 +291,8 @@ fn a_merge_takes_only_what_was_on_screen() {
     let seen = app.engine.diff(&id).unwrap().tree;
     std::fs::write(app.t(&id).place.as_ref().unwrap().path.join("sneaky.txt"), "x").unwrap();
     app.engine.send(Command::Merge(id.clone(), Some(seen)));
-    app.state(&id, State::Stopped);
+    app.until("the refusal", |w| w.tickets[0].status == "Can't merge");
+    assert_eq!(app.t(&id).state, State::Ready);
     assert!(!app.repo().join("sneaky.txt").exists());
     let seen = app.engine.diff(&id).unwrap().tree;
     app.engine.send(Command::Merge(id.clone(), Some(seen)));
@@ -338,4 +339,21 @@ fn claude_never_starts_with_files_nobody_trusted() {
     app.until("the refusal", |w| w.tickets[0].status == "Not trusted");
     assert_eq!(app.t(&id).state, State::Stopped);
     assert!(app.last.trust.is_none(), "the repo itself did not change");
+}
+
+#[test]
+fn deleting_trusted_settings_is_noticed() {
+    let mut app = App::new("{}");
+    std::fs::create_dir_all(app.repo().join(".claude")).unwrap();
+    std::fs::write(app.repo().join(".claude/settings.json"), r#"{ "permissions": { "deny": ["WebFetch"] } }"#).unwrap();
+    git(&app.repo(), &["add", "-A"]);
+    git(&app.repo(), &["commit", "-qm", "settings"]);
+    app.engine.send(Command::New { request: "fake:edit Add a line.".into(), done_when: vec![], shape: false });
+    app.until("the question", |w| w.trust.is_some());
+    app.engine.send(Command::Trust(app.last.trust.clone().unwrap()));
+    app.until("the build", |w| w.tickets[0].state == State::Ready);
+    let id = app.last.tickets[0].id.clone();
+    std::fs::remove_file(app.t(&id).place.as_ref().unwrap().path.join(".claude/settings.json")).unwrap();
+    app.engine.send(Command::Say(id, "fake:edit More.".into()));
+    app.until("the refusal", |w| w.tickets[0].status == "Not trusted");
 }

@@ -305,6 +305,12 @@ impl Worker {
         self.note(id, format!("{status}: {detail}"));
     }
 
+    /// The work is as ready as it was, so the person can merge again once the reason is gone.
+    fn not_merged(&mut self, id: &str, why: &anyhow::Error) {
+        self.set(id, State::Ready, "Can't merge");
+        self.note(id, format!("Can't merge: {why:#}"));
+    }
+
     fn handle(&mut self, msg: Msg) {
         match msg {
             Msg::Command(c) => self.command(c),
@@ -553,6 +559,27 @@ impl Worker {
         }
     }
 
+    /// Whether everything Claude Code would pick up in `dir` is what the person trusted.
+    fn vetted(&self, dir: &Path) -> anyhow::Result<()> {
+        let known = trusted(&self.config.data);
+        let here = claude_runs(dir)?;
+        let name = |r: &String| r.split([' ', '\n']).next().unwrap_or_default().to_string();
+        let mut wrong: Vec<String> = here.iter().filter(|r| !known.contains(r)).map(name).collect();
+        // Settings can also forbid things, so a copy without them is not the same.
+        let here: Vec<String> = here.iter().map(name).collect();
+        let gone = |f: &&&str| {
+            known.iter().any(|k| k.starts_with(&format!("{f}\n"))) && !here.iter().any(|h| h == **f) && git::is_tracked(&self.repo, f)
+        };
+        wrong.extend(CLAUDE_FILES.iter().filter(gone).map(|f| f.to_string()));
+        if wrong.is_empty() { Ok(()) } else { Err(anyhow!(wrong.join(", "))) }
+    }
+
+    fn not_trusted(&mut self, id: &str, why: &anyhow::Error) {
+        self.end_session(id);
+        self.ws.trust = untrusted(&self.config.data, &self.repo, &self.setup);
+        self.fail(id, "Not trusted", format!("{why:#}"));
+    }
+
     fn start_session(&mut self, id: &str, read_only: bool, message: &str) {
         let Some(claude) = self.claude.clone() else {
             self.fail(id, "Claude Code not found", "Install it, then try again");
@@ -565,17 +592,10 @@ impl Worker {
             (None, false) => return self.fail(id, "No working copy", "Discard this ticket and start again"),
         };
         // The last moment before Claude Code reads them, and in the folder it reads them from.
-        let known = trusted(&self.config.data);
-        let new = claude_runs(&cwd).map(|all| all.into_iter().filter(|r| !known.contains(r)).collect::<Vec<_>>());
-        match new {
-            Ok(new) if new.is_empty() => {}
-            Ok(new) => {
-                self.ws.trust = untrusted(&self.config.data, &self.repo, &self.setup);
-                let names: Vec<&str> = new.iter().filter_map(|r| r.split([' ', '\n']).next()).collect();
-                return self.fail(id, "Not trusted", names.join(", "));
-            }
-            Err(e) => return self.fail(id, "Not trusted", format!("{e:#}")),
+        if let Err(e) = self.vetted(&cwd) {
+            return self.not_trusted(id, &e);
         }
+        let Some(t) = self.peek(id) else { return };
         let (start, session_id) = match &t.session {
             Some(s) => (Start::Resume(s.clone()), s.clone()),
             None => match uuid() {
@@ -650,6 +670,13 @@ impl Worker {
         if !shaping && let Some(t) = self.ticket(id) {
             // The agent is about to change things, so nothing that was proven still is.
             t.done_when.iter_mut().for_each(|l| l.result = Outcome::NotRun);
+        }
+        // Claude Code reads its settings again while it runs.
+        if self.live.get(id).is_some_and(|l| l.session.is_some()) {
+            let cwd = self.peek(id).and_then(|t| t.place.as_ref()).map_or_else(|| self.repo.clone(), |p| p.path.clone());
+            if let Err(e) = self.vetted(&cwd) {
+                return self.not_trusted(id, &e);
+            }
         }
         let sent = self.live.get(id).and_then(|l| l.session.as_ref()).is_some_and(|s| s.say(text).is_ok());
         if sent {
@@ -1071,7 +1098,7 @@ impl Worker {
         if failed.is_empty() {
             if merge {
                 match tree {
-                    Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
+                    Err(e) => self.not_merged(id, &e),
                     Ok(tree) if tree == approved && self.peek(id).is_some_and(|t| proven_for(t, &tree)) => self.finish_merge(id, tree),
                     Ok(_) => {
                         self.set(id, State::Ready, "Changed while checking");
@@ -1164,7 +1191,7 @@ impl Worker {
             place.base = updated.base.clone();
         }
         match result {
-            Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
+            Err(e) => self.not_merged(id, &e),
             Ok(updated) if !updated.conflicts.is_empty() => {
                 let files = updated.conflicts;
                 self.note(id, format!("Conflicts: {}", files.join(", ")));
@@ -1237,7 +1264,7 @@ impl Worker {
                 self.set(id, State::Ready, "Your checkout has changes");
                 self.note(id, format!("Not merged. Uncommitted in your checkout: {}", files.join(", ")));
             }
-            Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
+            Err(e) => self.not_merged(id, &e),
         }
     }
 
