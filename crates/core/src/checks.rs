@@ -26,6 +26,7 @@ unsafe extern "C" {
     safe fn kill(pid: i32, signal: i32) -> i32;
 }
 const SIGKILL: i32 = 9;
+const SIGSTOP: i32 = 17;
 
 pub fn run(
     command: &str,
@@ -82,7 +83,7 @@ pub fn run(
             Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(e) => {
-                kill(-group, SIGKILL);
+                end(group);
                 return Err(e.into());
             }
         }
@@ -93,7 +94,7 @@ pub fn run(
         thread::sleep(Duration::from_millis(15));
     };
     // Also after a normal end: nothing a check left in the background may outlive it.
-    kill(-group, SIGKILL);
+    end(group);
     child.wait()?;
     // Bounded, because a process that left the group can hold the pipe open for ever.
     let _ = finished.recv_timeout(Duration::from_secs(2));
@@ -106,6 +107,13 @@ pub fn run(
         output: text.chars().skip(skip).collect(),
         timed_out,
     })
+}
+
+/// Kills a whole process group. Its processes die one after the other, and a shell whose child
+/// died first would go on with its next command, so all of them are stopped before.
+fn end(group: i32) {
+    kill(-group, SIGSTOP);
+    kill(-group, SIGKILL);
 }
 
 #[cfg(test)]
@@ -201,5 +209,21 @@ mod tests {
         assert_eq!(ran.output, "ok\n");
         assert!(started.elapsed() < Duration::from_secs(20));
         assert_dies(&temp.path.join("pid"));
+    }
+
+    #[test]
+    fn nothing_runs_after_the_command_that_was_stopped() {
+        let temp = Temp::new();
+        thread::scope(|s| {
+            for i in 0..24 {
+                let path = &temp.path;
+                s.spawn(move || {
+                    let command = format!("sh -c 'sleep 60 & wait'; touch after{i}");
+                    assert!(go(&command, path, Duration::from_millis(400)).timed_out);
+                });
+            }
+        });
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(fs::read_dir(&temp.path).unwrap().count(), 0);
     }
 }
