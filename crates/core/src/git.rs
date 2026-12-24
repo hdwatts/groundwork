@@ -340,6 +340,12 @@ fn text(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(line(ok(command)?))?)
 }
 
+/// Whether the worktree holds exactly what it started from.
+pub fn unchanged(place: &Place) -> Result<bool> {
+    let base = text(&mut git(&place.path, &["rev-parse", "--verify", &format!("{}^{{tree}}", place.base)]))?;
+    Ok(tree(&place.path)? == base)
+}
+
 /// Whether a commit has this file.
 pub fn has_file(repo: &Path, commit: &str, file: &str) -> Result<bool> {
     Ok(!ok(&mut git(repo, &["ls-tree", "--name-only", "-z", commit, "--", file]))?.is_empty())

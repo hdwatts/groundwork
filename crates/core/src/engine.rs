@@ -55,6 +55,8 @@ enum Msg {
     Prepared(TicketId, Result<Place>),
     Checked { ticket: TicketId, run: u64, line: usize, outcome: Outcome },
     /// `tree` is the worktree after the last check.
+    /// The agent finished without changing anything, so there is nothing to check.
+    Unchanged { ticket: TicketId, run: u64 },
     ChecksDone { ticket: TicketId, run: u64, merge: bool, tree: Result<String> },
     ReadyToMerge { ticket: TicketId, run: u64, result: Result<git::Updated> },
     Merged(TicketId, Result<MergeResult>),
@@ -333,6 +335,16 @@ impl Worker {
                     && let Some(l) = self.ticket(&ticket).and_then(|t| t.done_when.get_mut(line))
                 {
                     l.result = outcome;
+                }
+            }
+            Msg::Unchanged { ticket, run } => {
+                if self.live.get(&ticket).is_some_and(|l| l.job == run) {
+                    self.live(&ticket).checks = None;
+                    self.end_session(&ticket);
+                    if let Some(t) = self.ticket(&ticket) {
+                        t.done_when.iter_mut().filter(|l| l.result == Outcome::Running).for_each(|l| l.result = Outcome::NotRun);
+                    }
+                    self.set(&ticket, State::Stopped, "No changes");
                 }
             }
             Msg::ChecksDone { ticket, run, merge, tree } => {
@@ -774,13 +786,13 @@ impl Worker {
 
     fn event(&mut self, id: &str, event: Event) {
         match event {
-            Event::Started { .. } => {
+            Event::Started { tools, .. } => {
                 if let Some((session, _)) = self.live(id).starting.take()
                     && let Some(t) = self.ticket(id)
                 {
                     t.session = Some(session);
                 }
-                self.ws.problem = None;
+                self.ws.problem = (!tools).then(|| "Claude Code blocked Groundwork's tools".into());
                 self.set_status(id, "Thinking");
             }
             Event::Text(text) => {
@@ -1066,6 +1078,10 @@ impl Worker {
         live.job = run;
         let (tx, ticket) = (self.tx.clone(), id.to_string());
         thread::spawn(move || {
+            if !merge && git::unchanged(&place).unwrap_or(false) {
+                let _ = tx.send(Msg::Unchanged { ticket, run });
+                return;
+            }
             for (line, command) in commands {
                 let at = now();
                 let outcome = match git::tree(&place.path) {

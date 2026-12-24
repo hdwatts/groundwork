@@ -174,7 +174,7 @@ fn an_edit_changes_the_file_and_reads_well() {
     let desk = Desk::alone();
     let talk = desk.start();
     let events = talk.turn("Add a line");
-    assert_eq!(events[0], Event::Started { mode: "auto".into(), model: "fake-model".into() });
+    assert_eq!(events[0], Event::Started { mode: "auto".into(), model: "fake-model".into(), tools: false });
     assert_eq!(events[1], Event::Text("I'll add a line to notes.txt.".into()));
     let Event::Tool { id, title, diff, .. } = &events[2] else { panic!("{events:#?}") };
     assert_eq!(title, "Wrote notes.txt");

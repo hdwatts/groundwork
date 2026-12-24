@@ -47,7 +47,8 @@ pub struct Spec {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    Started { mode: String, model: String },
+    /// `tools` is false when Claude Code left out the app's own tools, as a company's policy can.
+    Started { mode: String, model: String, tools: bool },
     Text(String),
     Tool { id: String, title: String, detail: String, diff: Vec<DiffLine> },
     ToolDone { id: String, ok: bool, output: String },
@@ -306,7 +307,8 @@ impl Stream {
             return vec![];
         }
         self.started = Some(now.clone());
-        vec![Event::Started { mode: now.0, model: now.1 }]
+        let tools = m["mcp_servers"].as_array().is_some_and(|all| all.iter().any(|s| s["name"] == "groundwork"));
+        vec![Event::Started { mode: now.0, model: now.1, tools }]
     }
 
     fn assistant(&mut self, m: &Value) -> Vec<Event> {

@@ -163,7 +163,7 @@ fn saying_no_to_a_permission_stops_that_call() {
     app.until("a permission question", |w| w.tickets[0].question.as_ref().is_some_and(|q| q.kind == QuestionKind::Permission));
     let q = app.t(&id).question.clone().unwrap();
     app.engine.send(Command::Answer { ticket: id.clone(), question: q.id, choice: q.options.len() - 1 });
-    app.state(&id, State::Ready);
+    app.until("the end", |w| w.tickets[0].status == "No changes");
     assert!(app.engine.diff(&id).unwrap().files.is_empty());
 }
 
@@ -373,4 +373,13 @@ fn deleting_a_trusted_hook_is_noticed() {
     std::fs::remove_file(app.t(&id).place.as_ref().unwrap().path.join(".claude/hooks/no push.sh")).unwrap();
     app.engine.send(Command::Say(id, "fake:edit More.".into()));
     app.until("the refusal", |w| w.tickets[0].status == "Not trusted");
+}
+
+#[test]
+fn a_ticket_without_changes_is_not_ready() {
+    let mut app = App::new(PASSES);
+    let id = app.new_ticket("fake:recall What do you think?", false);
+    app.until("the end", |w| w.tickets[0].status == "No changes");
+    assert_eq!(app.t(&id).state, State::Stopped);
+    assert!(app.t(&id).done_when.iter().all(|l| l.result == Outcome::NotRun));
 }
