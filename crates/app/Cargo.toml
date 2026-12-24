@@ -8,6 +8,7 @@ edition.workspace = true
 driver = ["gpui-kit/driver"]
 
 [dependencies]
+alacritty_terminal = "0.25"
 anyhow.workspace = true
 async-channel = "2"
 gpui-kit.workspace = true
