@@ -86,3 +86,4 @@ Docs base: https://code.claude.com/docs/en/
 - `.worktreeinclude` is Claude Code's convention, not git's.
 
 **Sandbox runtime**: Anthropic publishes the sandbox used by Claude Code as a separate tool (`srt`, "Beta Research Preview"). It can wrap any command. On macOS it uses `sandbox-exec`, which Apple has deprecated.
+- Checked live with 2.1.336: `--permission-prompt-tool stdio` adds AskUserQuestion to `-p`, and a PreToolUse hook can answer it through `updatedInput.answers`. An enterprise policy can block servers from `--mcp-config`; Claude Code then says so on stderr.

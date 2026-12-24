@@ -21,11 +21,11 @@ crates/core   no interface, tested without a window
   git.rs      worktrees, snapshots, diff, test merge, merge
   setup.rs    .groundwork/setup.json: copy, clone, run, env
   session.rs  runs `claude`, turns its stream into transcript entries
-  bridge.rs   socket between the app and its two helpers (hook, mcp)
+  bridge.rs   socket between the app and its helper (hook)
   checks.rs   runs commands in a worktree, records result and tree
   engine.rs   owns the Workspace, takes Commands, publishes snapshots
 crates/app    GPUI window. Draws a Workspace, sends Commands, holds no truth of its own
-  main.rs     also the helpers: `groundwork hook` and `groundwork mcp`
+  main.rs     also the helper: `groundwork hook`
 spikes/       throwaway trials
 ```
 
@@ -82,7 +82,7 @@ pub fn run(command: &str, cwd: &Path, env: &[(String, String)], timeout: Duratio
 // session.rs
 pub enum Start { New(String), Resume(String) }
 pub struct Spec { pub claude: PathBuf, pub cwd: PathBuf, pub env: Vec<(String, String)>, pub start: Start, pub mode: String, pub read_only: bool,
-                  pub model: Option<String>, pub system: String, pub settings: Value, pub mcp: Value }
+                  pub model: Option<String>, pub system: String, pub settings: Value }
 pub enum Event { Started { mode: String, model: String }, Text(String), Tool { id: String, title: String, detail: String, diff: Vec<DiffLine> },
                  ToolDone { id: String, ok: bool, output: String }, TurnDone { ok: bool, message: String, tokens: u64 }, Limited { until: Option<Time> }, SignedOut, Exited { code: Option<i32>, stderr: String } }
 pub struct Session;                       // read_only: --tools "" plus our MCP read tools are NOT built yet; for now use --tools "Read,Grep,Glob" with dontAsk
@@ -96,10 +96,13 @@ pub enum Request { Hook { ticket: TicketId, payload: Value }, Ask { ticket: Tick
                    Lines { ticket: TicketId, lines: Vec<Line> }, Chose { ticket: TicketId, text: String } }
 pub struct Bridge; impl Bridge { pub fn listen(socket: &Path, token: &str, handler: Arc<dyn Fn(Request) -> Value + Send + Sync>) -> Result<Bridge>; }
 pub fn settings(app: &Path, socket: &Path, token: &str, ticket: &str) -> Value;  // hooks: PreToolUse, PermissionRequest. timeout 86400, onFailure "block" on PreToolUse
-pub fn mcp(app: &Path, socket: &Path, token: &str, ticket: &str) -> Value;       // server "groundwork": ask, done_when, chose
 pub fn run_hook(socket: &Path, token: &str, ticket: &str) -> i32;                // stdin to socket to stdout. If the app cannot be reached: deny
-pub fn run_mcp(socket: &Path, token: &str, ticket: &str) -> i32;                 // MCP over stdio
 ```
+
+## Questions and proposals
+
+No MCP server: a company's policy can block one. Claude asks with its own AskUserQuestion tool, which exists with `-p` only when `--permission-prompt-tool stdio` is passed. Our PreToolUse hook answers it with `permissionDecision: allow` and `updatedInput.answers` (question text to label). This works in `dontAsk` and `auto`, checked live with 2.1.336.
+Done when lines and small choices come as ```` ```done-when ```` and ```` ```chose ```` blocks in Claude's messages (`proposal.rs`).
 
 ## Starting it
 

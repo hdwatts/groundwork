@@ -10,7 +10,7 @@ const USAGE: &str = "usage: groundwork [--repo <folder>] [--profile <name>] [--m
        groundwork --demo [--large] [--still]";
 
 fn main() {
-    // Claude Code starts this same program as its hook and as its MCP server.
+    // Claude Code starts this same program as its hook.
     if let Some(code) = bridge::helper(std::env::args_os().skip(1)) {
         std::process::exit(code);
     }

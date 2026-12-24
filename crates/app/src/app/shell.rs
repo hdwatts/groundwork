@@ -19,6 +19,8 @@ impl Render for Shell {
             (None, _) => self.overview(window, cx).into_any_element(),
             (Some(_), Tab::Agent) => self.agent(window, cx).into_any_element(),
             (Some(_), Tab::Changes) => self.changes_tab(window, cx).into_any_element(),
+            (Some(_), Tab::Files) => self.files_tab(window, cx).into_any_element(),
+            (Some(_), Tab::Terminal) => self.terminal_tab(window, cx).into_any_element(),
         };
         v_flex()
             .id("groundwork")
@@ -47,6 +49,12 @@ impl Render for Shell {
                     this.show_tab(Tab::Agent, window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &ShowFiles, window, cx| {
+                this.show_tab(Tab::Files, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowTerminal, window, cx| {
+                this.show_tab(Tab::Terminal, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ShowChanges, window, cx| {
                 this.show_tab(Tab::Changes, window, cx)
             }))
@@ -195,6 +203,8 @@ impl Shell {
             ])
             .child(tab("tab-agent", "Agent", Tab::Agent, &ShowAgent))
             .child(tab("tab-changes", "Changes", Tab::Changes, &ShowChanges))
+            .child(tab("tab-files", "Files", Tab::Files, &ShowFiles))
+            .child(tab("tab-terminal", "Terminal", Tab::Terminal, &ShowTerminal))
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -42,13 +42,11 @@ pub struct Spec {
     pub model: Option<String>,
     pub system: String,
     pub settings: Value,
-    pub mcp: Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// `tools` is false when Claude Code left out the app's own tools, as a company's policy can.
-    Started { mode: String, model: String, tools: bool },
+    Started { mode: String, model: String },
     Text(String),
     Tool { id: String, title: String, detail: String, diff: Vec<DiffLine> },
     ToolDone { id: String, ok: bool, output: String },
@@ -129,10 +127,14 @@ impl Session {
 
         let (reader, out, closed) = (process.clone(), events.clone(), wake.clone());
         let mut stream = Stream::new(&spec.cwd);
+        let answers = input.clone();
         thread::spawn(move || {
             each_line(BufReader::new(stdout), |line| {
                 for event in stream.line(line, &reader.interrupted) {
                     let _ = out.send(event);
+                }
+                for refusal in stream.refusals.drain(..) {
+                    let _ = answers.send(refusal);
                 }
             });
             let _ = closed.send(Wake::Closed);
@@ -212,13 +214,14 @@ impl Drop for Session {
 fn command(spec: &Spec) -> Command {
     let mut c = Command::new(&spec.claude);
     c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
+    // Without a host that can answer, Claude Code leaves out its question tool. Our hook answers.
+    c.args(["--permission-prompt-tool", "stdio"]);
     if spec.read_only {
-        c.args(["--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk"]);
+        c.args(["--tools", "Read,Grep,Glob,AskUserQuestion", "--permission-mode", "dontAsk"]);
     } else {
         c.args(["--permission-mode", &spec.mode]);
     }
     c.arg("--settings").arg(spec.settings.to_string());
-    c.arg("--mcp-config").arg(spec.mcp.to_string());
     if !spec.system.is_empty() {
         c.args(["--append-system-prompt", &spec.system]);
     }
@@ -267,6 +270,18 @@ fn keep_tail(mut from: impl Read, into: &Mutex<Vec<u8>>) {
     }
 }
 
+/// The person answers through the hooks. A request that still gets here had no answer, and
+/// Claude Code would wait for one forever.
+fn refuse(m: &Value) -> String {
+    let response = if m["request"]["subtype"] == "can_use_tool" {
+        json!({ "subtype": "success", "request_id": m["request_id"],
+            "response": { "behavior": "deny", "message": "Groundwork got no answer from the person." } })
+    } else {
+        json!({ "subtype": "error", "request_id": m["request_id"], "error": "not supported" })
+    };
+    format!("{}\n", json!({ "type": "control_response", "response": response }))
+}
+
 /// Reads the stream line by line.
 struct Stream {
     /// The folder as given and with links resolved: Claude reports the second.
@@ -275,13 +290,15 @@ struct Stream {
     /// Kind and text of the last API error, which arrives as a message from Claude.
     error: Option<(String, String)>,
     limited: bool,
+    /// Answers for requests that the hooks should have settled.
+    refusals: Vec<String>,
 }
 
 impl Stream {
     fn new(cwd: &Path) -> Stream {
         let mut roots = vec![cwd.to_path_buf()];
         roots.extend(cwd.canonicalize());
-        Stream { roots, started: None, error: None, limited: false }
+        Stream { roots, started: None, error: None, limited: false, refusals: vec![] }
     }
 
     fn line(&mut self, line: &[u8], interrupted: &AtomicBool) -> Vec<Event> {
@@ -294,6 +311,10 @@ impl Stream {
             "system" if m["subtype"] == "init" => self.init(&m),
             "assistant" => self.assistant(&m),
             "user" => tool_results(&m),
+            "control_request" => {
+                self.refusals.push(refuse(&m));
+                vec![]
+            }
             "rate_limit_event" => self.rate_limit(&m["rate_limit_info"]),
             "result" => self.result(&m, interrupted),
             _ => vec![],
@@ -307,8 +328,7 @@ impl Stream {
             return vec![];
         }
         self.started = Some(now.clone());
-        let tools = m["mcp_servers"].as_array().is_some_and(|all| all.iter().any(|s| s["name"] == "groundwork"));
-        vec![Event::Started { mode: now.0, model: now.1, tools }]
+        vec![Event::Started { mode: now.0, model: now.1 }]
     }
 
     fn assistant(&mut self, m: &Value) -> Vec<Event> {
@@ -404,9 +424,7 @@ impl Stream {
             "Skill" => (format!("Used skill {}", first_line(text("skill"))), string(&input["args"])),
             "TodoWrite" | "TaskCreate" | "TaskUpdate" => ("Updated its task list".into(), String::new()),
             "ToolSearch" => ("Looked up tools".into(), string(&input["query"])),
-            "mcp__groundwork__ask" => (format!("Asked: {}", first_line(text("text"))), String::new()),
-            "mcp__groundwork__chose" => (format!("Chose: {}", first_line(text("text"))), String::new()),
-            "mcp__groundwork__done_when" => ("Proposed Done when".into(), String::new()),
+            "AskUserQuestion" => (format!("Asked: {}", first_line(str(&input["questions"][0]["question"]))), String::new()),
             _ => {
                 let name = match tool.strip_prefix("mcp__").and_then(|t| t.split_once("__")) {
                     Some((server, tool)) => format!("{tool} from {server}"),
@@ -684,5 +702,14 @@ mod tests {
         assert_eq!(mode_in(&file), ASKS, "an unreadable setting is not the freest one");
         std::fs::remove_file(&file).unwrap();
         assert_eq!(mode_in(&file), "auto");
+    }
+
+    #[test]
+    fn a_request_nobody_answered_is_refused() {
+        let mut s = stream();
+        assert!(read(&mut s, json!({"type": "control_request", "request_id": "r", "request": {"subtype": "can_use_tool"}})).is_empty());
+        let answer: Value = serde_json::from_str(&s.refusals[0]).unwrap();
+        assert_eq!(answer["response"]["request_id"], "r");
+        assert_eq!(answer["response"]["response"]["behavior"], "deny");
     }
 }

@@ -3,12 +3,14 @@
 
 mod changes;
 mod code;
+mod files;
 mod icons;
 mod look;
 mod overview;
 mod parts;
 mod sheets;
 mod shell;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod ticket;
@@ -32,6 +34,8 @@ actions!(
         OpenNext,
         ShowAgent,
         ShowChanges,
+        ShowFiles,
+        ShowTerminal,
         Stop,
         Back,
         Submit,
@@ -114,6 +118,8 @@ fn init(cx: &mut App) {
         KeyBinding::new("cmd-j", NextTicket, anywhere),
         KeyBinding::new("cmd-1", ShowAgent, anywhere),
         KeyBinding::new("cmd-2", ShowChanges, anywhere),
+        KeyBinding::new("cmd-3", ShowFiles, anywhere),
+        KeyBinding::new("cmd-4", ShowTerminal, anywhere),
         KeyBinding::new("cmd-.", Stop, anywhere),
         KeyBinding::new("cmd-.", Stop, field),
         KeyBinding::new("cmd-enter", Submit, anywhere),
@@ -169,6 +175,8 @@ fn menus(cx: &mut App) {
                 MenuItem::separator(),
                 MenuItem::action("Agent", ShowAgent),
                 MenuItem::action("Changes", ShowChanges),
+                MenuItem::action("Files", ShowFiles),
+                MenuItem::action("Terminal", ShowTerminal),
                 MenuItem::separator(),
                 MenuItem::action("Stop", Stop),
             ],
@@ -181,6 +189,8 @@ fn menus(cx: &mut App) {
 enum Tab {
     Agent,
     Changes,
+    Files,
+    Terminal,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -256,6 +266,8 @@ pub struct Shell {
     drafts: HashMap<TicketId, Draft>,
     logs: HashMap<TicketId, Log>,
     changes: HashMap<TicketId, changes::Changes>,
+    files: HashMap<TicketId, files::Files>,
+    terminals: HashMap<TicketId, terminal::Terminal>,
     shown: Option<ticket::Shown>,
     /// When each open question was first seen.
     asked: HashMap<TicketId, ((String, String), Instant)>,
@@ -349,6 +361,8 @@ impl Shell {
             drafts: HashMap::new(),
             logs: HashMap::new(),
             changes: HashMap::new(),
+            files: HashMap::new(),
+            terminals: HashMap::new(),
             shown: None,
             asked: HashMap::new(),
             opened: None,
@@ -607,7 +621,7 @@ impl Shell {
         } else if self.stop_commenting(cx) || !self.focus.is_focused(window) {
             // Escape leaves a field before it leaves the screen.
             self.focus.focus(window, cx);
-        } else if self.tab == Tab::Changes {
+        } else if self.tab != Tab::Agent {
             self.show_tab(Tab::Agent, window, cx);
         } else {
             self.show(None, window, cx);

@@ -9,6 +9,7 @@ pub mod checks;
 pub mod engine;
 pub mod git;
 pub mod model;
+pub mod proposal;
 pub mod session;
 pub mod setup;
 pub mod store;

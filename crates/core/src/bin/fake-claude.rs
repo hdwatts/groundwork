@@ -5,7 +5,7 @@
 //! edit        changes notes.txt in the working folder (the default)
 //! bash        runs a harmless command
 //! permission  as edit, but Claude Code wants permission whatever the mode
-//! ask         asks through the MCP server, then edits
+//! ask         asks with its question tool, then edits
 //! shape       asks, proposes Done when, records a choice (the default with --tools)
 //! recall      says what it was told so far, also before a resume
 //! agent       a subagent does the work
@@ -17,13 +17,13 @@
 //!
 //! Hooks from --settings run for every tool, as in the real one. Sessions are remembered in
 //! FAKE_CLAUDE_HOME. SIGINT ends the turn and the program; with FAKE_CLAUDE_STAY only the turn.
-//! Started as `fake-claude hook …` or `fake-claude mcp …` it is the app's helper.
+//! Started as `fake-claude hook …` it is the app's helper.
 
 use groundwork_core::bridge;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio, exit};
+use std::process::{Command, Stdio, exit};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
@@ -63,19 +63,9 @@ struct Fake {
     settings: Value,
     /// Built-in tools, when limited with --tools.
     tools: Option<Vec<String>>,
-    servers: Vec<Server>,
     said: Vec<String>,
     memory: PathBuf,
     input: Receiver<String>,
-}
-
-struct Server {
-    name: String,
-    timeout: Duration,
-    tools: Vec<String>,
-    stdin: ChildStdin,
-    answers: Receiver<Value>,
-    _child: Child,
 }
 
 fn fail(message: &str) -> ! {
@@ -128,7 +118,7 @@ fn start() -> Fake {
                 exit(0)
             }
             "-p" | "--print" | "--verbose" => String::new(),
-            "--input-format" | "--output-format" | "--permission-mode" | "--settings" | "--mcp-config"
+            "--input-format" | "--output-format" | "--permission-mode" | "--settings" | "--permission-prompt-tool"
             | "--append-system-prompt" | "--model" | "--session-id" | "--resume" | "--tools" => {
                 args.next().unwrap_or_else(|| fail(&format!("error: option '{flag}' argument missing")))
             }
@@ -189,12 +179,6 @@ fn start() -> Fake {
         }
     });
 
-    let servers = config("--mcp-config")["mcpServers"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, entry)| Server::start(name, entry))
-        .collect();
     Fake {
         memory: file(&session),
         session,
@@ -203,7 +187,6 @@ fn start() -> Fake {
         model: flag("--model").unwrap_or_else(|| "fake-model".into()),
         settings: config("--settings"),
         tools: flag("--tools").map(|t| t.split(',').map(String::from).collect()),
-        servers,
         said,
         input,
     }
@@ -281,13 +264,7 @@ impl Fake {
                     Ok(choice) => choice,
                     Err(e) => return Ok(format!("I could not ask: {e}")),
                 };
-                let lines = json!([
-                    { "text": "notes.txt exists", "command": "test -f notes.txt" },
-                    { "text": "It reads well" },
-                ]);
-                self.tool("mcp__groundwork__done_when", json!({ "lines": lines }), false)?.ok();
-                let small = json!({ "text": "Kept the file name notes.txt" });
-                self.tool("mcp__groundwork__chose", small, false)?.ok();
+                self.say("Like the other files.\n\n```done-when\n- notes.txt exists\n  $ test -f notes.txt\n- It reads well\n```\n\n```chose\n- Kept the file name notes.txt\n```");
                 Ok(format!("Ready to build, with {choice}."))
             }
             "recall" => Ok(format!("You said: {}", self.said.join(" | "))),
@@ -387,11 +364,13 @@ impl Fake {
     }
 
     fn question(&mut self) -> Turn<Result<String, String>> {
-        let input = json!({ "text": "Which rounding should invoices use?", "options": [
-            { "label": "Half up", "detail": "What most people expect." },
-            { "label": "Half even", "detail": "No drift over many lines." },
-        ] });
-        self.tool("mcp__groundwork__ask", input, false)
+        let input = json!({ "questions": [{ "question": "Which rounding should invoices use?", "header": "Rounding", "multiSelect": false,
+            "options": [
+                { "label": "Half up", "description": "What most people expect." },
+                { "label": "Half even", "description": "No drift over many lines." },
+            ] }] });
+        let answer = self.tool("AskUserQuestion", input, false)?;
+        Ok(answer.map(|a| a.split("=\"").nth(1).and_then(|a| a.split('"').next()).unwrap_or_default().to_string()))
     }
 
     /// One tool call with everything around it: hooks, permission, the work, the result.
@@ -529,13 +508,14 @@ impl Fake {
                 Some((code, out, err)) => Err(format!("Exit code {}\n{out}{err}", code.unwrap_or(-1))),
                 None => Err("Command timed out".into()),
             },
-            _ => {
-                let (server, tool) = name.trim_start_matches("mcp__").split_once("__").unwrap_or_default();
-                match self.servers.iter_mut().find(|s| s.name == server && s.tools.iter().any(|t| t == tool)) {
-                    Some(server) => server.use_tool(tool, input)?,
-                    None => Err(format!("No such tool available: {name}")),
+            "AskUserQuestion" => match input["answers"].as_object() {
+                Some(answers) => {
+                    let all: Vec<String> = answers.iter().map(|(q, a)| format!("\"{q}\"={a}")).collect();
+                    Ok(format!("Your questions have been answered: {}. You can now continue.", all.join(", ")))
                 }
-            }
+                None => Err("Nobody answered".into()),
+            },
+            _ => Err(format!("No such tool available: {name}")),
         })
     }
 
@@ -565,11 +545,9 @@ impl Fake {
 
     fn init(&self) {
         let tools = self.tools.clone().unwrap_or_else(|| ["Bash", "Edit", "Read", "Write"].map(String::from).into());
-        let ours = self.servers.iter().flat_map(|s| s.tools.iter().map(|t| format!("mcp__{}__{t}", s.name)));
-        let servers: Vec<_> = self.servers.iter().map(|s| json!({ "name": s.name, "status": "connected" })).collect();
         self.system("init", json!({
             "cwd": self.cwd, "model": self.model, "permissionMode": self.mode,
-            "tools": tools.into_iter().chain(ours).collect::<Vec<_>>(), "mcp_servers": servers,
+            "tools": tools, "mcp_servers": [],
             "apiKeySource": "none", "claude_code_version": "2.1.336", "output_style": "default",
             "slash_commands": [], "skills": [], "plugins": [],
         }));
@@ -595,66 +573,6 @@ impl Fake {
         self.emit(json!({ "type": "user", "parent_tool_use_id": null, "message": { "role": "user", "content": [
             { "type": "tool_result", "tool_use_id": id, "content": text, "is_error": outcome.is_err() },
         ] } }));
-    }
-}
-
-impl Server {
-    /// `None` if it does not start, which the real one also survives.
-    fn start(name: &str, entry: &Value) -> Option<Server> {
-        let mut command = Command::new(entry["command"].as_str()?);
-        command.args(entry["args"].as_array().into_iter().flatten().filter_map(Value::as_str));
-        for (key, value) in entry["env"].as_object().into_iter().flatten() {
-            command.env(key, value.as_str().unwrap_or_default());
-        }
-        let mut child = command.env("CLAUDECODE", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
-        let stdin = child.stdin.take()?;
-        let stdout = child.stdout.take()?;
-        let (send, answers) = mpsc::channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let _ = serde_json::from_str(&line).map(|m| send.send(m));
-            }
-        });
-        let timeout = Duration::from_millis(entry["timeout"].as_u64().unwrap_or(30 * 60 * 1000));
-        let mut server = Server { name: name.into(), timeout, tools: vec![], stdin, answers, _child: child };
-        server.request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {},
-            "clientInfo": { "name": "fake-claude", "version": "2.1.336" } })).ok()?.ok()?;
-        writeln!(server.stdin, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).ok()?;
-        let listed = server.request("tools/list", json!({})).ok()?.ok()?;
-        let names = listed["tools"].as_array()?.iter().filter_map(|t| t["name"].as_str());
-        server.tools = names.map(String::from).collect();
-        Some(server)
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> Turn<Result<Value, String>> {
-        let id = COUNT.fetch_add(1, Ordering::Relaxed);
-        let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        if writeln!(self.stdin, "{message}").is_err() {
-            return Ok(Err("MCP server is gone".into()));
-        }
-        let end = Instant::now() + self.timeout;
-        while Instant::now() < end {
-            check()?;
-            match self.answers.recv_timeout(TICK) {
-                Ok(answer) if answer["id"] == id => {
-                    return Ok(match answer.get("result") {
-                        Some(result) => Ok(result.clone()),
-                        None => Err(answer["error"]["message"].to_string()),
-                    });
-                }
-                Err(RecvTimeoutError::Disconnected) => return Ok(Err("MCP server is gone".into())),
-                _ => {}
-            }
-        }
-        Ok(Err("MCP tool call timed out".into()))
-    }
-
-    fn use_tool(&mut self, tool: &str, input: &Value) -> Turn<Result<String, String>> {
-        let answer = self.request("tools/call", json!({ "name": tool, "arguments": input }))?;
-        Ok(answer.and_then(|r| {
-            let text = r["content"][0]["text"].as_str().unwrap_or_default().to_string();
-            if r["isError"] == true { Err(text) } else { Ok(text) }
-        }))
     }
 }
 
