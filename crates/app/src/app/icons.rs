@@ -11,6 +11,8 @@ pub const CROSS: &str = "M5 5l8 8M13 5l-8 8";
 pub const STOP: &str = "M5 5h8v8H5z";
 pub const UP: &str = "M9 14.5v-11M4.5 8L9 3.5 13.5 8";
 pub const EYE: &str = "M1.8 9S4.5 4.3 9 4.3 16.2 9 16.2 9 13.5 13.7 9 13.7 1.8 9 1.8 9zM9 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4z";
+pub const RIGHT: &str = "M7 4.5l4.5 4.5L7 13.5";
+pub const DOWN: &str = "M4.5 7l4.5 4.5L13.5 7";
 pub const WARN: &str = "M9 3l6.5 11.500h-13zM9 7.500v3M9 12.600v.1";
 
 pub fn icon(path: &'static str, size: f32) -> Icon {

@@ -107,5 +107,10 @@ pub fn install(cx: &mut App) {
         k.scrollbar = c(0x00000000);
         k.scrollbar_thumb = c(0xffffff38);
         k.scrollbar_thumb_hover = c(0xffffff59);
+        // The editor's text sits on the floor, so its line numbers do too.
+        let mut code = (*t.highlight_theme).clone();
+        code.style.editor_background = Some(c(FLOOR));
+        code.style.editor_gutter_background = Some(c(FLOOR));
+        t.highlight_theme = std::sync::Arc::new(code);
     });
 }

@@ -656,9 +656,9 @@ impl Shell {
             .when(parts::finished(t), |d| {
                 d.child(
                     usable(merge_button("merge-changes", t, cx), self.read_tree(cx).is_some())
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             if let (Some(id), Some(tree)) = (this.open.clone(), this.read_tree(cx)) {
-                                this.send(Command::Merge(id, Some(tree)));
+                                this.guard(After::Merge(id, Some(tree)), window, cx);
                             }
                         })),
                 )

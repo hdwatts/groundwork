@@ -210,6 +210,27 @@ fn command(text: &str) -> Line {
     }
 }
 
+#[test]
+fn a_line_named_by_its_command_shows_it_once() {
+    let same = Line {
+        text: "cargo test".into(),
+        check: Check::Command("cargo test".into()),
+        result: Outcome::NotRun,
+    };
+    assert_eq!(ticket::line_text(&same), ("cargo test".into(), None));
+    assert_eq!(
+        ticket::line_text(&command("a")),
+        ("a".into(), Some("run a".into()))
+    );
+    // Only the same text counts: what differs is still shown.
+    let spaced = Line {
+        text: "cargo test".into(),
+        check: Check::Command("cargo test ".into()),
+        result: Outcome::NotRun,
+    };
+    assert_eq!(ticket::line_text(&spaced).1.as_deref(), Some("cargo test "));
+}
+
 #[gpui_kit::test]
 fn build_sends_only_lines_that_were_on_screen(cx: &mut TestAppContext) {
     let rig = start(cx, true);
@@ -517,6 +538,413 @@ fn facts_without_lines_are_shown(cx: &mut TestAppContext) {
     rig.settle(cx);
     let note = rig.act(cx, |window, _| window.find("note-2-0").label().map(str::to_string));
     assert_eq!(note.as_deref(), Some("Renamed from script/drain"));
+}
+
+// ---- Files ----
+
+/// A git folder with these files committed, made under the temporary folder.
+fn folder(files: &[(&str, &str)]) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "gw-files-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "start"]);
+    dir
+}
+
+impl Rig {
+    /// Opens Files of "footer", working in `dir`.
+    fn files_of_footer(&self, dir: &std::path::Path, cx: &mut TestAppContext) {
+        let dir = dir.to_path_buf();
+        self.demo.edit(|ws| {
+            let t = ws.tickets.iter_mut().find(|t| t.id == "footer").unwrap();
+            t.place.as_mut().unwrap().path = dir;
+        });
+        self.settle(cx);
+        self.click("ticket-footer", cx);
+        self.press("cmd-3", cx);
+    }
+
+    fn doc(&self, cx: &mut TestAppContext) -> Option<(String, String, bool)> {
+        self.shell.read_with(cx, |s, cx| {
+            let f = &s.files["footer"];
+            let d = &f.docs[f.current?];
+            match &d.body {
+                files::Body::Text(t) => Some((d.path.clone(), t.editor.read(cx).value().to_string(), t.dirty)),
+                _ => None,
+            }
+        })
+    }
+
+    fn text(&self, cx: &mut TestAppContext) -> String {
+        self.doc(cx).map(|d| d.1).unwrap_or_default()
+    }
+
+    fn type_in_editor(&self, text: &str, cx: &mut TestAppContext) {
+        let editor = self.shell.read_with(cx, |s, _| {
+            let f = &s.files["footer"];
+            match &f.docs[f.current.unwrap()].body {
+                files::Body::Text(t) => t.editor.clone(),
+                _ => panic!("not editable"),
+            }
+        });
+        self.act(cx, |window, cx| editor.update(cx, |e, cx| e.focus(window, cx)));
+        self.settle(cx);
+        self.type_text(text, cx);
+    }
+
+    fn label(&self, id: &'static str, cx: &mut TestAppContext) -> Option<String> {
+        self.act(cx, |window, _| window.try_find(id).and_then(|e| e.label().map(str::to_string)))
+    }
+}
+
+#[gpui_kit::test]
+fn without_a_folder_there_are_no_files_yet(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.demo.edit(|ws| ws.tickets.iter_mut().for_each(|t| t.place = None));
+    rig.settle(cx);
+    rig.click("ticket-footer", cx);
+    rig.press("cmd-3", cx);
+    assert_eq!(rig.label("no-files", cx).as_deref(), Some("No files yet"));
+}
+
+#[gpui_kit::test]
+fn opens_edits_and_saves_a_file(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = folder(&[("src/main.rs", "fn main() {}\n"), ("README.md", "hi\n")]);
+    let main = dir.join("src/main.rs");
+    std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let rig = start(cx, false);
+    rig.files_of_footer(&dir, cx);
+    // Folders start closed.
+    assert!(rig.shows("node-src", cx) && rig.shows("node-README.md", cx));
+    assert!(!rig.shows("node-src/main.rs", cx));
+    rig.click("node-src", cx);
+    rig.click("node-src/main.rs", cx);
+    assert_eq!(rig.doc(cx), Some(("src/main.rs".into(), "fn main() {}\n".into(), false)));
+
+    rig.type_in_editor("// hi ", cx);
+    assert!(rig.shows("unsaved-src/main.rs", cx));
+    assert!(rig.sent().is_empty());
+    rig.press("cmd-s", cx);
+    assert_eq!(std::fs::read_to_string(&main).unwrap(), "// hi fn main() {}\n");
+    assert_eq!(std::fs::metadata(&main).unwrap().permissions().mode() & 0o777, 0o750);
+    assert!(!rig.shows("unsaved-src/main.rs", cx));
+    assert_eq!(rig.sent(), [r#"Saved("footer")"#]);
+    // No temporary file is left behind.
+    let names: Vec<_> = std::fs::read_dir(dir.join("src")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(names, ["main.rs"]);
+    // The saved file is now marked as changed.
+    rig.settle(cx);
+    let changed = rig.shell.read_with(cx, |s, _| s.files["footer"].is_changed("src/main.rs"));
+    assert_eq!(changed, Some(true));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn a_file_changed_on_disk_reloads_unless_it_was_edited(cx: &mut TestAppContext) {
+    let dir = folder(&[("README.md", "hi\n")]);
+    let readme = dir.join("README.md");
+    let rig = start(cx, false);
+    rig.files_of_footer(&dir, cx);
+    rig.click("node-README.md", cx);
+    assert_eq!(rig.text(cx), "hi\n");
+
+    // The agent writes; nothing was typed, so the new text is taken.
+    std::fs::write(&readme, "agent\n").unwrap();
+    rig.settle(cx);
+    rig.settle(cx);
+    assert_eq!(rig.text(cx), "agent\n");
+
+    // Typed, then the agent writes again: saving asks.
+    rig.type_in_editor("mine ", cx);
+    std::fs::write(&readme, "agent again\n").unwrap();
+    rig.settle(cx);
+    rig.settle(cx);
+    assert_eq!(rig.text(cx), "mine agent\n");
+    rig.press("cmd-s", cx);
+    assert!(rig.shows("reload", cx) && rig.shows("keep-mine", cx));
+    assert_eq!(std::fs::read_to_string(&readme).unwrap(), "agent again\n");
+    assert!(rig.sent().is_empty());
+    rig.click("reload", cx);
+    assert_eq!(rig.doc(cx).map(|d| (d.1, d.2)), Some(("agent again\n".into(), false)));
+    assert!(!rig.shows("keep-mine", cx));
+
+    rig.type_in_editor("x", cx);
+    std::fs::write(&readme, "third\n").unwrap();
+    rig.press("cmd-s", cx);
+    rig.click("keep-mine", cx);
+    assert_eq!(std::fs::read_to_string(&readme).unwrap(), "xagent again\n");
+    assert!(!rig.shows("keep-mine", cx));
+    assert_eq!(rig.sent(), [r#"Saved("footer")"#]);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn unsaved_text_survives_tabs_and_tickets(cx: &mut TestAppContext) {
+    let dir = folder(&[("a.txt", "one\n"), ("b.txt", "two\n")]);
+    let rig = start(cx, false);
+    rig.files_of_footer(&dir, cx);
+    rig.click("node-a.txt", cx);
+    rig.type_in_editor("edited ", cx);
+    rig.click("node-b.txt", cx);
+    assert_eq!(rig.text(cx), "two\n");
+
+    rig.press("cmd-1", cx);
+    rig.press("cmd-3", cx);
+    rig.click("ticket-retry", cx);
+    rig.demo.tick();
+    rig.settle(cx);
+    rig.click("ticket-footer", cx);
+    rig.press("cmd-3", cx);
+    rig.click("doc-a.txt", cx);
+    assert_eq!(rig.doc(cx), Some(("a.txt".into(), "edited one\n".into(), true)));
+    assert!(rig.shows("unsaved-a.txt", cx));
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn a_link_out_of_the_folder_is_not_followed(cx: &mut TestAppContext) {
+    let dir = folder(&[("src/main.rs", "fn main() {}\n")]);
+    let outside = folder(&[("secret.txt", "secret\n")]);
+    std::os::unix::fs::symlink(outside.join("secret.txt"), dir.join("leak.txt")).unwrap();
+    std::os::unix::fs::symlink("src/main.rs", dir.join("alias.rs")).unwrap();
+    let rig = start(cx, false);
+    rig.files_of_footer(&dir, cx);
+    rig.click("node-leak.txt", cx);
+    assert_eq!(rig.label("doc-note", cx).as_deref(), Some("Outside the folder"));
+    assert_eq!(rig.doc(cx), None);
+    rig.press("cmd-s", cx);
+    assert_eq!(std::fs::read_to_string(outside.join("secret.txt")).unwrap(), "secret\n");
+
+    // A link that stays inside opens what it points at.
+    rig.click("node-alias.rs", cx);
+    assert_eq!(rig.text(cx), "fn main() {}\n");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&outside).ok();
+}
+
+#[gpui_kit::test]
+fn the_finder_opens_the_best_match_or_the_one_chosen(cx: &mut TestAppContext) {
+    let dir = folder(&[("src/maid.rs", "maid\n"), ("src/main.rs", "main\n"), ("docs/domain.md", "x\n")]);
+    let rig = start(cx, false);
+    rig.click("ticket-footer", cx);
+    let path = dir.clone();
+    rig.demo.edit(|ws| {
+        let t = ws.tickets.iter_mut().find(|t| t.id == "footer").unwrap();
+        t.place.as_mut().unwrap().path = path;
+    });
+    rig.settle(cx);
+    // From another tab, cmd-P goes to Files with the field ready.
+    rig.press("cmd-p", cx);
+    rig.type_text("mai", cx);
+    assert!(rig.shows("found-src/maid.rs", cx) && rig.shows("found-docs/domain.md", cx));
+    rig.press("down", cx);
+    rig.press("enter", cx);
+    assert_eq!(rig.doc(cx).map(|d| d.0).as_deref(), Some("src/main.rs"));
+
+    rig.press("cmd-p", cx);
+    rig.type_text("mai", cx);
+    rig.press("enter", cx);
+    assert_eq!(rig.doc(cx).map(|d| d.0).as_deref(), Some("src/maid.rs"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+impl Rig {
+    /// The cross of an unsaved file shows on hover, where its dot is otherwise.
+    fn close_unsaved(&self, path: &str, cx: &mut TestAppContext) {
+        assert!(!self.act(cx, |window, _| window.try_find(SharedString::from(format!("close-{path}"))).is_some_and(|e| e.visible())));
+        let tab = SharedString::from(format!("doc-{path}"));
+        self.act(cx, |window, cx| window.hover(tab, cx));
+        self.settle(cx);
+        self.click(SharedString::from(format!("close-{path}")), cx);
+    }
+
+    /// Clicks something that ends with Quit, after which the window is gone.
+    fn click_to_quit(&self, id: &'static str, cx: &mut TestAppContext) {
+        self.act(cx, |window, cx| window.click(id, cx));
+        cx.run_until_parked();
+    }
+
+    fn quits(&self, cx: &mut TestAppContext) -> usize {
+        self.shell.read_with(cx, |s, _| s.quits)
+    }
+
+    /// "footer" in a folder with a.txt, with "edited " typed into it.
+    fn edited(cx: &mut TestAppContext) -> (Rig, std::path::PathBuf) {
+        let dir = folder(&[("a.txt", "one\n")]);
+        let rig = start(cx, false);
+        rig.files_of_footer(&dir, cx);
+        rig.click("node-a.txt", cx);
+        rig.type_in_editor("edited ", cx);
+        assert!(rig.shows("unsaved-a.txt", cx));
+        (rig, dir)
+    }
+}
+
+#[gpui_kit::test]
+fn closing_an_unsaved_file_asks_first(cx: &mut TestAppContext) {
+    let (rig, dir) = Rig::edited(cx);
+    rig.close_unsaved("a.txt", cx);
+    assert_eq!(rig.label("unsaved", cx).as_deref(), Some("a.txt"));
+    rig.click("unsaved-cancel", cx);
+    assert!(!rig.shows("unsaved", cx));
+    assert_eq!(rig.doc(cx).map(|d| d.2), Some(true));
+
+    rig.close_unsaved("a.txt", cx);
+    rig.click("unsaved-drop", cx);
+    assert!(!rig.shows("doc-a.txt", cx));
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
+    assert!(rig.sent().is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn merge_waits_until_unsaved_files_are_saved(cx: &mut TestAppContext) {
+    let (rig, dir) = Rig::edited(cx);
+    // The inspector's Merge.
+    rig.press("cmd-1", cx);
+    rig.click("merge", cx);
+    assert_eq!(rig.label("unsaved", cx).as_deref(), Some("a.txt"));
+    assert!(rig.sent().is_empty());
+    rig.click("unsaved-save", cx);
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "edited one\n");
+    assert_eq!(rig.sent(), [r#"Saved("footer")"#, r#"Merge("footer", None)"#]);
+    std::fs::remove_dir_all(&dir).ok();
+
+    // The card's Merge, cancelled.
+    let (rig, dir) = Rig::edited(cx);
+    rig.click("all", cx);
+    rig.click("merge-footer", cx);
+    assert!(rig.shows("unsaved", cx));
+    rig.press("escape", cx);
+    assert!(!rig.shows("unsaved", cx));
+    assert!(rig.sent().is_empty());
+
+    // A file that changed on disk is shown instead of merging.
+    std::fs::write(dir.join("a.txt"), "agent\n").unwrap();
+    rig.click("merge-footer", cx);
+    rig.click("unsaved-save", cx);
+    assert!(!rig.shows("unsaved", cx));
+    assert!(rig.shows("keep-mine", cx), "the file with the conflict is on screen");
+    assert_eq!(rig.doc(cx).map(|d| d.0).as_deref(), Some("a.txt"));
+    assert!(rig.sent().is_empty());
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "agent\n");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn discarding_asks_about_unsaved_files_too(cx: &mut TestAppContext) {
+    let (rig, dir) = Rig::edited(cx);
+    rig.press("cmd-2", cx);
+    rig.click("discard-changes", cx);
+    rig.click("discard-now", cx);
+    assert!(rig.shows("unsaved", cx));
+    assert!(rig.sent().is_empty());
+    rig.click("unsaved-drop", cx);
+    assert_eq!(rig.sent(), [r#"Discard("footer")"#]);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn quit_with_an_unsaved_file_asks_first(cx: &mut TestAppContext) {
+    let (rig, dir) = Rig::edited(cx);
+    rig.press("cmd-q", cx);
+    assert_eq!(rig.label("unsaved", cx).as_deref(), Some("a.txt"));
+    assert_eq!(rig.quits(cx), 0);
+    rig.click("unsaved-cancel", cx);
+    assert_eq!(rig.quits(cx), 0);
+    assert_eq!(rig.doc(cx).map(|d| d.2), Some(true));
+
+    // Closing the window asks the same way, with its button too.
+    rig.press("cmd-w", cx);
+    assert!(rig.shows("unsaved", cx));
+    rig.click("unsaved-cancel", cx);
+    let closes = rig.act(cx, |window, cx| rig.shell.update(cx, |s, cx| s.may_close(window, cx)));
+    assert!(!closes);
+    rig.settle(cx);
+    assert!(rig.shows("unsaved", cx));
+    rig.click("unsaved-cancel", cx);
+
+    rig.press("cmd-q", cx);
+    rig.click_to_quit("unsaved-save", cx);
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "edited one\n");
+    assert_eq!(rig.quits(cx), 1);
+    std::fs::remove_dir_all(&dir).ok();
+
+    // Don't Save quits and leaves the file as it was.
+    let (rig, dir) = Rig::edited(cx);
+    rig.press("cmd-q", cx);
+    rig.click_to_quit("unsaved-drop", cx);
+    assert_eq!(rig.quits(cx), 1);
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
+    std::fs::remove_dir_all(&dir).ok();
+
+    // Nothing unsaved: no question.
+    let rig = start(cx, false);
+    rig.act(cx, |window, cx| window.press("cmd-q", cx));
+    cx.run_until_parked();
+    assert_eq!(rig.quits(cx), 1);
+}
+
+#[gpui_kit::test]
+fn an_opened_file_takes_the_keys_once_it_is_there(cx: &mut TestAppContext) {
+    let dir = folder(&[("src/main.rs", "main\n"), ("notes.txt", "notes\n"), ("todo.txt", "todo\n")]);
+    let rig = start(cx, false);
+    rig.files_of_footer(&dir, cx);
+    // From the finder: typing right after Enter goes into the file.
+    rig.press("cmd-p", cx);
+    rig.type_text("main", cx);
+    rig.press("enter", cx);
+    rig.type_text("x", cx);
+    assert_eq!(rig.doc(cx).map(|d| (d.0, d.1)), Some(("src/main.rs".into(), "xmain\n".into())));
+    let query = rig.shell.read_with(cx, |s, cx| s.files["footer"].finder_text(cx));
+    assert_eq!(query, "");
+
+    // From the tree.
+    rig.click("node-notes.txt", cx);
+    rig.type_text("y", cx);
+    assert_eq!(rig.text(cx), "ynotes\n");
+
+    // Moving to the finder while the file loads keeps the keys there.
+    rig.act(cx, |window, cx| window.click("node-todo.txt", cx));
+    rig.press("cmd-p", cx);
+    rig.type_text("z", cx);
+    assert_eq!(rig.text(cx), "todo\n");
+    let query = rig.shell.read_with(cx, |s, cx| s.files["footer"].finder_text(cx));
+    assert_eq!(query, "z");
+    // The line numbers sit on the same colour as the text.
+    let gutter = cx.update(|cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        let style = &cx.theme().highlight_theme.style;
+        (style.editor_gutter_background, style.editor_background)
+    });
+    assert_eq!(gutter, (Some(look::c(look::FLOOR)), Some(look::c(look::FLOOR))));
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// A ticket's terminal, running a plain `sh` in a folder of its own.
