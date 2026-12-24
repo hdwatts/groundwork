@@ -3286,7 +3286,10 @@ dependencies = [
  "gpui-kit",
  "groundwork-core",
  "jiff 1.1.1",
+ "libc",
+ "polling",
  "serde_json",
+ "signal-hook",
 ]
 
 [[package]]
