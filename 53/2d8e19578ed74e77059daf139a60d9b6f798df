@@ -1,0 +1,76 @@
+crates/core/src/model.rs
+  s_5f63fa31c889c4::t_83a91506bd8fb4 199-201
+crates/core/src/setup.rs
+  s_5f63fa31c889c4::t_676cafdcf35987 1-414
+crates/app/src/app/code.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-250
+crates/app/src/app/overview.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-304
+crates/app/src/app/parts.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-540
+crates/app/src/app/tests.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-347
+crates/app/src/app/ticket.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-588
+crates/core/src/bridge.rs
+  s_5f63fa31c889c4::t_ee8e62fdd2bf1e 1-470
+crates/core/src/checks.rs
+  s_5f63fa31c889c4::t_676cafdcf35987 1-167,170-205
+  s_5f63fa31c889c4::t_82881930feef9f 168-169
+crates/app/src/main.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-19
+crates/app/src/app/changes.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-640
+crates/core/src/git.rs
+  s_5f63fa31c889c4::t_676cafdcf35987 1-960,963-1510
+  s_5f63fa31c889c4::t_82881930feef9f 961-962
+crates/core/tests/driver.rs
+  s_5f63fa31c889c4::t_ee8e62fdd2bf1e 1-543
+docs/BUILD.md
+  s_5f63fa31c889c4::t_4b0e1a9f54c6c7 68-71
+crates/app/src/app/icons.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-28
+crates/core/src/bin/fake-claude.rs
+  s_5f63fa31c889c4::t_ee8e62fdd2bf1e 1-705
+crates/core/src/session.rs
+  s_5f63fa31c889c4::t_ee8e62fdd2bf1e 1-671
+crates/app/src/app/look.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-111
+crates/app/src/app/mod.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-551
+crates/app/src/app/shell.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-346
+crates/app/src/demo.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-958
+crates/core/tests/engine.rs
+  s_5f63fa31c889c4::t_ee8e62fdd2bf1e 1-167,169-256
+  s_5f63fa31c889c4::t_c8c5e9ce840ebb 168
+crates/core/src/store.rs
+  s_5f63fa31c889c4::t_676cafdcf35987 1-155
+crates/app/Cargo.toml
+  s_5f63fa31c889c4::t_82881930feef9f 12,15,17-19
+crates/app/src/app/sheets.rs
+  s_5f63fa31c889c4::t_82881930feef9f 1-353
+crates/core/src/engine.rs
+  s_5f63fa31c889c4::t_c8c5e9ce840ebb 173-174,457-461,547-550,576,709-713,772-781
+  s_5f63fa31c889c4::t_83a91506bd8fb4 55-57,180-181,183-184,316,322-329,349-357,360-363,366,386-408,670-673,877-891,903-904,946,951-955,986,989,994-1001,1008-1009,1013,1027-1034,1086-1087,1090-1091,1095-1098,1101-1102,1114-1115,1120,1125,1128,1137,1151-1154,1179-1185
+  s_5f63fa31c889c4::t_bbc66c48d33c5b 635,745,816,833,835,843,926,1261,1263
+  s_5f63fa31c889c4::t_4b0e1a9f54c6c7 969,976
+  s_5f63fa31c889c4::t_9ad0f3664f7c08 409,1186-1187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "532d8e19578ed74e77059daf139a60d9b6f798df",
+  "prompts": {},
+  "sessions": {
+    "s_5f63fa31c889c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12431e5e-d61f-4577-bfd1-fdf161bf77e1",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
