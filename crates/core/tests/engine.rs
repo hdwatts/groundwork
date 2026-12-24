@@ -1,0 +1,256 @@
+//! Whole tickets, from request to merge, against the stand-in for Claude Code.
+
+use groundwork_core::engine::{Backend, Config, Engine};
+use groundwork_core::model::*;
+use std::path::{Path, PathBuf};
+use std::process::Command as Program;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+use std::time::{Duration, Instant};
+
+struct App {
+    engine: Arc<Engine>,
+    snapshots: Receiver<Arc<Workspace>>,
+    last: Arc<Workspace>,
+    dir: PathBuf,
+}
+
+static N: AtomicU32 = AtomicU32::new(0);
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Program::new("git").args(args).current_dir(dir).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+impl App {
+    fn new(setup: &str) -> App {
+        // Short, because a socket path may not be longer than 104 bytes.
+        let dir = PathBuf::from("/tmp").canonicalize().unwrap().join(format!("gwe{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(repo.join(".groundwork")).unwrap();
+        std::fs::write(repo.join(".groundwork/setup.json"), setup).unwrap();
+        std::fs::write(repo.join("notes.txt"), "first\n").unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "user.name", "Test"]);
+        git(&repo, &["config", "user.email", "test@example.com"]);
+        git(&repo, &["config", "commit.gpgsign", "false"]);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", "start"]);
+        App::open(dir)
+    }
+
+    fn open(dir: PathBuf) -> App {
+        let fake = PathBuf::from(env!("CARGO_BIN_EXE_fake-claude"));
+        let (engine, snapshots) = Engine::start(Config {
+            repo: dir.join("repo"),
+            data: dir.join("d"),
+            profile: "test".into(),
+            app: fake.clone(),
+            claude: Some(fake),
+            model: None,
+        })
+        .unwrap();
+        let last = snapshots.recv_timeout(Duration::from_secs(5)).unwrap();
+        App { engine, snapshots, last, dir }
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.dir.join("repo")
+    }
+
+    fn new_ticket(&mut self, request: &str, shape: bool) -> TicketId {
+        let before = self.last.tickets.len();
+        self.engine.send(Command::New { request: request.into(), done_when: vec![], shape });
+        self.until("ticket appears", |w| w.tickets.len() > before);
+        self.last.tickets.last().unwrap().id.clone()
+    }
+
+    fn until(&mut self, what: &str, done: impl Fn(&Workspace) -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done(&self.last) {
+            match self.snapshots.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(w) => self.last = w,
+                Err(_) => panic!("timed out waiting for: {what}\n{:#?}", self.last.tickets),
+            }
+        }
+    }
+
+    fn state(&mut self, id: &str, state: State) {
+        let wanted = id.to_string();
+        self.until(&format!("{state:?}"), move |w| w.tickets.iter().any(|t| t.id == wanted && t.state == state));
+    }
+
+    fn t(&self, id: &str) -> &Ticket {
+        self.last.tickets.iter().find(|t| t.id == id).unwrap()
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.engine.quit();
+        if self.dir.starts_with("/private/tmp") && !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+const PASSES: &str = r#"{ "checks": ["test $(wc -l < notes.txt) -gt 1"] }"#;
+
+#[test]
+fn a_ticket_goes_from_request_to_merge() {
+    let mut app = App::new(PASSES);
+    let id = app.new_ticket("fake:edit Add a line to the notes.", false);
+    app.state(&id, State::Ready);
+    assert!(app.t(&id).all_proven(), "{:#?}", app.t(&id).done_when);
+    assert_eq!(std::fs::read_to_string(app.repo().join("notes.txt")).unwrap(), "first\n", "the checkout is untouched before the merge");
+    let diff = app.engine.diff(&id).unwrap();
+    assert_eq!(diff.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["notes.txt"]);
+
+    app.engine.send(Command::Merge(id.clone()));
+    app.state(&id, State::Merged);
+    assert!(std::fs::read_to_string(app.repo().join("notes.txt")).unwrap().lines().count() > 1);
+    assert_eq!(git(&app.repo(), &["status", "--porcelain"]), "");
+    let message = git(&app.repo(), &["log", "--format=%B"]);
+    assert!(message.contains("Add a line to the notes") && message.contains("[x]"), "{message}");
+    assert_eq!(git(&app.repo(), &["worktree", "list"]).lines().count(), 1, "the worktree is gone");
+}
+
+#[test]
+fn an_agent_that_cannot_pass_gets_stuck_and_is_never_proven() {
+    let mut app = App::new(r#"{ "checks": ["false"] }"#);
+    let id = app.new_ticket("fake:edit Try.", false);
+    app.state(&id, State::Stopped);
+    assert_eq!(app.t(&id).status, "Stuck");
+    assert_eq!(app.t(&id).proven(), 0);
+}
+
+#[test]
+fn merge_runs_a_failing_check_again_and_refuses() {
+    let mut app = App::new(r#"{ "checks": ["false"] }"#);
+    let id = app.new_ticket("fake:edit Try.", false);
+    app.state(&id, State::Stopped);
+    let head = git(&app.repo(), &["rev-parse", "HEAD"]);
+    app.engine.send(Command::Merge(id.clone()));
+    app.until("it tries", |w| w.tickets[0].state != State::Stopped);
+    app.state(&id, State::Stopped);
+    assert_eq!(git(&app.repo(), &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn a_question_waits_and_the_answer_is_used() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:ask Which one?", false);
+    app.until("a question", |w| w.tickets[0].question.is_some());
+    let q = app.t(&id).question.clone().unwrap();
+    assert_eq!(q.kind, QuestionKind::Decision);
+    let label = q.options[1].label.clone();
+    app.engine.send(Command::Answer { ticket: id.clone(), question: q.id, choice: 1 });
+    app.state(&id, State::Ready);
+    assert!(app.t(&id).question.is_none());
+    assert!(app.t(&id).transcript.iter().any(|e| matches!(e, Entry::You(s) if s.contains(&label))));
+}
+
+#[test]
+fn saying_no_to_a_permission_stops_that_call() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:permission Edit it.", false);
+    app.until("a permission question", |w| w.tickets[0].question.as_ref().is_some_and(|q| q.kind == QuestionKind::Permission));
+    let q = app.t(&id).question.clone().unwrap();
+    app.engine.send(Command::Answer { ticket: id.clone(), question: q.id, choice: q.options.len() - 1 });
+    app.state(&id, State::Ready);
+    assert!(app.engine.diff(&id).unwrap().files.is_empty());
+}
+
+#[test]
+fn build_runs_only_the_commands_the_person_saw() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("An idea.", true);
+    app.until("a question", |w| w.tickets[0].question.is_some());
+    let q = app.t(&id).question.clone().unwrap();
+    app.engine.send(Command::Answer { ticket: id.clone(), question: q.id, choice: 0 });
+    app.until("proposed lines", |w| !w.tickets[0].done_when.is_empty() && w.tickets[0].status == "Ready to build");
+    assert_eq!(app.t(&id).state, State::Shaping);
+    // The person saw one line. Whatever else the agent proposed must not run.
+    let seen = vec![Line { text: "Seen".into(), check: Check::Command("true".into()), result: Outcome::NotRun }];
+    app.engine.send(Command::Build(id.clone(), seen));
+    app.state(&id, State::Ready);
+    assert_eq!(app.t(&id).done_when.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Seen"]);
+}
+
+#[test]
+fn results_sent_from_outside_do_not_count() {
+    let mut app = App::new("{}");
+    let claimed = Outcome::Passed { at: 1, tree: "x".into(), output: "trust me".into() };
+    app.engine.send(Command::New {
+        request: "fake:slow Work.".into(),
+        done_when: vec![Line { text: "Lies".into(), check: Check::Look, result: claimed }],
+        shape: false,
+    });
+    app.until("ticket", |w| !w.tickets.is_empty());
+    assert_eq!(app.last.tickets[0].proven(), 0);
+}
+
+#[test]
+fn a_busy_checkout_is_left_alone() {
+    let mut app = App::new(PASSES);
+    let id = app.new_ticket("fake:edit Add a line.", false);
+    app.state(&id, State::Ready);
+    std::fs::write(app.repo().join("notes.txt"), "my own unsaved work\n").unwrap();
+    app.engine.send(Command::Merge(id.clone()));
+    app.until("refusal", |w| w.tickets[0].status == "Your checkout has changes");
+    assert_eq!(std::fs::read_to_string(app.repo().join("notes.txt")).unwrap(), "my own unsaved work\n");
+}
+
+#[test]
+fn two_tickets_merge_one_after_the_other() {
+    let mut app = App::new(PASSES);
+    std::fs::write(app.repo().join("other.txt"), "x\n").unwrap();
+    git(&app.repo(), &["add", "-A"]);
+    git(&app.repo(), &["commit", "-qm", "other"]);
+    let a = app.new_ticket("fake:edit First.", false);
+    app.state(&a, State::Ready);
+    // Main moves in a file the ticket doesn't touch, so its result is stale and must be checked again.
+    std::fs::write(app.repo().join("other.txt"), "y\n").unwrap();
+    git(&app.repo(), &["commit", "-qam", "main moves"]);
+    app.engine.send(Command::Merge(a.clone()));
+    app.state(&a, State::Merged);
+    assert_eq!(std::fs::read_to_string(app.repo().join("other.txt")).unwrap(), "y\n");
+}
+
+#[test]
+fn discard_removes_everything_it_made() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:edit Something.", false);
+    app.state(&id, State::Ready);
+    app.engine.send(Command::Discard(id));
+    app.until("gone", |w| w.tickets.is_empty());
+    assert_eq!(git(&app.repo(), &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(git(&app.repo(), &["branch", "--list", "gw/*"]), "");
+}
+
+#[test]
+fn stop_and_restart_keep_the_ticket() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:slow Take your time.", false);
+    app.until("working", |w| w.tickets[0].session.is_some() && w.tickets[0].place.is_some());
+    app.engine.quit();
+    let dir = app.dir.clone();
+    std::mem::forget(app);
+    let mut app = App::open(dir);
+    assert_eq!((app.t(&id).state, app.t(&id).status.as_str()), (State::Stopped, "Interrupted"));
+    app.engine.send(Command::Say(id.clone(), "fake:edit Go on.".into()));
+    app.state(&id, State::Ready);
+    assert_eq!(app.engine.diff(&id).unwrap().files.len(), 1);
+}
+
+#[test]
+fn only_so_many_build_at_once() {
+    let mut app = App::new(r#"{ "at_once": 1 }"#);
+    let a = app.new_ticket("fake:slow One.", false);
+    let b = app.new_ticket("fake:edit Two.", false);
+    app.until("first is working", |w| w.tickets[0].session.is_some());
+    assert_eq!(app.t(&b).status, "Waiting for a place");
+    app.engine.send(Command::Stop(a));
+    app.state(&b, State::Ready);
+}

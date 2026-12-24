@@ -1,0 +1,551 @@
+//! The window. Draws a [`Workspace`], sends [`Command`]s, holds only interface state:
+//! what is open, what is being typed, where a list is scrolled.
+
+mod changes;
+mod code;
+mod icons;
+mod look;
+mod overview;
+mod parts;
+mod sheets;
+mod shell;
+#[cfg(test)]
+mod tests;
+mod ticket;
+
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::component::resizable::ResizableState;
+use gpui_kit::*;
+use groundwork_core::engine::Backend;
+use groundwork_core::model::*;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub use async_channel::Receiver;
+
+actions!(
+    groundwork,
+    [
+        NewTicket,
+        NextTicket,
+        OpenNext,
+        ShowAgent,
+        ShowChanges,
+        Stop,
+        Back,
+        Submit,
+        Quit,
+        CloseWindow,
+        Minimize,
+        Hide,
+        HideOthers,
+        ShowAll
+    ]
+);
+
+/// Picks an answer of the open question, counted from zero.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = groundwork, no_json)]
+pub struct Answer(pub usize);
+
+const KEYS: &str = "Groundwork";
+
+/// Opens the window and runs until it is closed. Snapshots replace each other: only the newest is drawn.
+pub fn run(backend: Arc<dyn Backend>, snapshots: Receiver<Arc<Workspace>>) {
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx| {
+            init(cx);
+            cx.activate(true);
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1360.), px(860.)),
+                    cx,
+                ))),
+                window_background: WindowBackgroundAppearance::Blurred,
+                window_min_size: Some(size(px(860.), px(560.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Groundwork".into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(19.), px(19.))),
+                }),
+                ..gpui_kit::component::TitleBar::window_options()
+            };
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| Shell::new(backend, snapshots, window, cx))
+            })
+            .detach_and_log_err(cx);
+        });
+}
+
+fn init(cx: &mut App) {
+    gpui_kit::init(cx);
+    look::install(cx);
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+
+    let anywhere = Some(KEYS);
+    // The kit's fields use the same keys for editing, so bind above them too.
+    let field = Some("Groundwork > Input");
+    let no_field = Some("Groundwork && !Input");
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-h", Hide, None),
+        KeyBinding::new("alt-cmd-h", HideOthers, None),
+        KeyBinding::new("cmd-w", CloseWindow, anywhere),
+        KeyBinding::new("cmd-m", Minimize, anywhere),
+        KeyBinding::new("cmd-n", NewTicket, anywhere),
+        KeyBinding::new("cmd-j", NextTicket, anywhere),
+        KeyBinding::new("cmd-1", ShowAgent, anywhere),
+        KeyBinding::new("cmd-2", ShowChanges, anywhere),
+        KeyBinding::new("cmd-.", Stop, anywhere),
+        KeyBinding::new("cmd-.", Stop, field),
+        KeyBinding::new("cmd-enter", Submit, anywhere),
+        KeyBinding::new("cmd-enter", Submit, field),
+        KeyBinding::new("escape", Back, anywhere),
+        KeyBinding::new("enter", OpenNext, no_field),
+        KeyBinding::new("1", Answer(0), no_field),
+        KeyBinding::new("2", Answer(1), no_field),
+        KeyBinding::new("3", Answer(2), no_field),
+        KeyBinding::new("4", Answer(3), no_field),
+    ]);
+    menus(cx);
+}
+
+fn menus(cx: &mut App) {
+    use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+    let menu = |name: &'static str, items: Vec<MenuItem>| Menu::new(name).items(items);
+    cx.set_menus(vec![
+        menu(
+            "Groundwork",
+            vec![
+                MenuItem::action("Hide Groundwork", Hide),
+                MenuItem::action("Hide Others", HideOthers),
+                MenuItem::action("Show All", ShowAll),
+                MenuItem::separator(),
+                MenuItem::action("Quit Groundwork", Quit),
+            ],
+        ),
+        menu(
+            "File",
+            vec![
+                MenuItem::action("New", NewTicket),
+                MenuItem::separator(),
+                MenuItem::action("Close Window", CloseWindow),
+            ],
+        ),
+        menu(
+            "Edit",
+            vec![
+                MenuItem::os_action("Undo", Undo, OsAction::Undo),
+                MenuItem::os_action("Redo", Redo, OsAction::Redo),
+                MenuItem::separator(),
+                MenuItem::os_action("Cut", Cut, OsAction::Cut),
+                MenuItem::os_action("Copy", Copy, OsAction::Copy),
+                MenuItem::os_action("Paste", Paste, OsAction::Paste),
+                MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            ],
+        ),
+        menu(
+            "Ticket",
+            vec![
+                MenuItem::action("Next That Needs You", NextTicket),
+                MenuItem::separator(),
+                MenuItem::action("Agent", ShowAgent),
+                MenuItem::action("Changes", ShowChanges),
+                MenuItem::separator(),
+                MenuItem::action("Stop", Stop),
+            ],
+        ),
+        menu("Window", vec![MenuItem::action("Minimize", Minimize)]),
+    ]);
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tab {
+    Agent,
+    Changes,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Sheet {
+    New,
+    /// What a check printed.
+    Output {
+        ticket: TicketId,
+        line: usize,
+    },
+    Discard(TicketId),
+}
+
+struct Draft {
+    text: Entity<TextareaState>,
+    _events: Subscription,
+}
+
+/// Where a ticket's transcript is scrolled, and what it was last drawn from.
+struct Log {
+    list: ListState,
+    width: Pixels,
+    entries: usize,
+    question: Option<(String, String)>,
+    /// When a question last appeared while the ticket was open.
+    fresh: Option<Instant>,
+}
+
+impl Log {
+    fn rows(&self) -> usize {
+        self.entries + self.question.is_some() as usize
+    }
+}
+
+struct NewLine {
+    text: Entity<InputState>,
+    command: Entity<InputState>,
+}
+
+pub struct Shell {
+    backend: Arc<dyn Backend>,
+    ws: Arc<Workspace>,
+    focus: FocusHandle,
+    open: Option<TicketId>,
+    tab: Tab,
+    sheet: Option<Sheet>,
+    sheet_focus: FocusHandle,
+    panels: Entity<ResizableState>,
+    cards: ScrollHandle,
+    drafts: HashMap<TicketId, Draft>,
+    logs: HashMap<TicketId, Log>,
+    changes: HashMap<TicketId, changes::Changes>,
+    shown: Option<ticket::Shown>,
+    inspector: ScrollHandle,
+    request: Entity<TextareaState>,
+    lines: Vec<NewLine>,
+    comment: Entity<InputState>,
+    _tasks: Vec<Task<()>>,
+    _events: Vec<Subscription>,
+}
+
+type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A click that sends a command.
+fn sends(command: Command, cx: &Context<Shell>) -> OnClick {
+    Box::new(cx.listener(move |this, _, _, _| this.send(command.clone())))
+}
+
+/// A click that opens a ticket.
+fn opens(id: &str, cx: &Context<Shell>) -> OnClick {
+    let id = id.to_string();
+    Box::new(cx.listener(move |this, _, window, cx| this.show(Some(id.clone()), window, cx)))
+}
+
+impl Focusable for Shell {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Shell {
+    pub fn new(
+        backend: Arc<dyn Backend>,
+        snapshots: Receiver<Arc<Workspace>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let request = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(3, 10)
+                .placeholder("What do you need?")
+        });
+        let comment = cx.new(|cx| InputState::new(window, cx).placeholder("Comment"));
+        let on_comment = cx.subscribe_in(
+            &comment,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(
+                    event,
+                    InputEvent::PressEnter {
+                        secondary: false,
+                        ..
+                    }
+                ) {
+                    this.add_comment(window, cx);
+                }
+            },
+        );
+        let listen = cx.spawn_in(window, async move |this, cx| {
+            while let Ok(mut ws) = snapshots.recv().await {
+                while let Ok(newer) = snapshots.try_recv() {
+                    ws = newer;
+                }
+                if this
+                    .update_in(cx, |this, window, cx| this.receive(ws, window, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+        let mut this = Shell {
+            backend,
+            ws: Arc::default(),
+            focus,
+            open: None,
+            tab: Tab::Agent,
+            sheet: None,
+            sheet_focus: cx.focus_handle(),
+            panels: cx.new(|_| ResizableState::default()),
+            cards: ScrollHandle::new(),
+            drafts: HashMap::new(),
+            logs: HashMap::new(),
+            changes: HashMap::new(),
+            shown: None,
+            inspector: ScrollHandle::new(),
+            request,
+            lines: vec![],
+            comment,
+            _tasks: vec![listen],
+            _events: vec![on_comment],
+        };
+        this.add_line(window, cx);
+        this.add_line(window, cx);
+        this
+    }
+
+    fn receive(&mut self, ws: Arc<Workspace>, window: &mut Window, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.ws, ws);
+        let ws = self.ws.clone();
+        for (id, log) in &mut self.logs {
+            if let Some(t) = ws.tickets.iter().find(|t| t.id == *id) {
+                log.follow(before.tickets.iter().find(|t| t.id == *id), t);
+            }
+        }
+        let gone = |id: &TicketId| !ws.tickets.iter().any(|t| t.id == *id);
+        self.logs.retain(|id, _| !gone(id));
+        self.drafts.retain(|id, _| !gone(id));
+        self.changes.retain(|id, _| !gone(id));
+        if self.open.as_ref().is_some_and(gone) {
+            self.show(None, window, cx);
+        }
+        if let Some(Sheet::Output { ticket, .. } | Sheet::Discard(ticket)) = &self.sheet
+            && gone(ticket)
+        {
+            self.close_sheet(window, cx);
+        }
+        self.refresh_changes(cx);
+        cx.notify();
+    }
+
+    fn send(&self, command: Command) {
+        self.backend.send(command);
+    }
+
+    fn ticket(&self, id: &str) -> Option<&Ticket> {
+        self.ws.tickets.iter().find(|t| t.id == id)
+    }
+
+    fn current(&self) -> Option<&Ticket> {
+        self.open.as_ref().and_then(|id| self.ticket(id))
+    }
+
+    /// The tickets that wait for the person: questions first, then finished work.
+    fn waiting(&self) -> Vec<&Ticket> {
+        let all = || self.ws.tickets.iter();
+        all()
+            .filter(|t| parts::asks(t))
+            .chain(all().filter(|t| parts::finished(t)))
+            .collect()
+    }
+
+    fn show(&mut self, id: Option<TicketId>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open != id {
+            self.tab = Tab::Agent;
+            self.inspector.set_offset(Point::default());
+        }
+        self.open = id;
+        self.focus.focus(window, cx);
+        self.refresh_changes(cx);
+        cx.notify();
+    }
+
+    fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open.is_some() && self.sheet.is_none() {
+            self.tab = tab;
+            self.focus.focus(window, cx);
+            self.refresh_changes(cx);
+            cx.notify();
+        }
+    }
+
+    /// The ticket after the open one that waits, starting over at the end.
+    fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let waiting = self.waiting();
+        let at = waiting
+            .iter()
+            .position(|t| Some(&t.id) == self.open.as_ref());
+        let next = waiting
+            .get(at.map_or(0, |n| (n + 1) % waiting.len()))
+            .map(|t| t.id.clone());
+        if next.is_some() {
+            self.show(next, window, cx);
+        }
+    }
+
+    /// What is being typed for a ticket. The card and the open ticket share it.
+    fn draft(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextareaState> {
+        if let Some(d) = self.drafts.get(id) {
+            return d.text.clone();
+        }
+        let text = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 8)
+                .submit_on_enter(true)
+                .placeholder("Message")
+        });
+        let ticket = id.to_string();
+        let _events = cx.subscribe_in(
+            &text,
+            window,
+            move |this, _, event: &InputEvent, window, cx| {
+                if matches!(
+                    event,
+                    InputEvent::PressEnter {
+                        secondary: false,
+                        shift: false
+                    }
+                ) {
+                    this.say(&ticket, window, cx);
+                }
+            },
+        );
+        self.drafts.insert(
+            id.into(),
+            Draft {
+                text: text.clone(),
+                _events,
+            },
+        );
+        text
+    }
+
+    /// Sends the draft. False if there is nothing to send.
+    fn say(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(draft) = self.drafts.get(id) else {
+            return false;
+        };
+        let text = draft.text.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            return false;
+        }
+        draft.text.update(cx, |d, cx| d.set_value("", window, cx));
+        if let Some(log) = self.logs.get(id) {
+            log.list.set_follow_mode(FollowMode::Tail);
+        }
+        self.send(Command::Say(id.into(), text));
+        true
+    }
+
+    fn answer(&mut self, id: &str, choice: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(q) = self.ticket(id).and_then(|t| t.question.as_ref())
+            && choice < q.options.len()
+        {
+            self.send(Command::Answer {
+                ticket: id.into(),
+                question: q.id.clone(),
+                choice,
+            });
+            self.focus.focus(window, cx);
+        }
+    }
+
+    fn on_answer(&mut self, answer: &Answer, window: &mut Window, cx: &mut Context<Self>) {
+        // Only where the question is on screen.
+        if self.sheet.is_some() || (self.open.is_some() && self.tab != Tab::Agent) {
+            return;
+        }
+        let id = match &self.open {
+            Some(id) => Some(id.clone()),
+            // On the overview a number is only clear when one question is open.
+            None => {
+                let mut asking = self.ws.tickets.iter().filter(|t| t.question.is_some());
+                asking
+                    .next()
+                    .filter(|_| asking.next().is_none())
+                    .map(|t| t.id.clone())
+            }
+        };
+        if let Some(id) = id {
+            // A key meant for something else must not answer a question that just appeared.
+            if self
+                .logs
+                .get(&id)
+                .and_then(|l| l.fresh)
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(500))
+            {
+                return;
+            }
+            self.answer(&id, answer.0, window, cx);
+        }
+    }
+
+    fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.sheet {
+            Some(Sheet::New) => return self.create(false, window, cx),
+            Some(_) => return,
+            None => {}
+        }
+        if self.comment.focus_handle(cx).is_focused(window) {
+            return self.add_comment(window, cx);
+        }
+        let typing = self
+            .drafts
+            .iter()
+            .find(|(_, d)| d.text.focus_handle(cx).is_focused(window))
+            .map(|(id, _)| id.clone());
+        let Some(id) = typing.or_else(|| self.open.clone()) else {
+            return;
+        };
+        if !self.say(&id, window, cx) {
+            self.build(cx);
+        }
+    }
+
+    fn on_back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sheet.is_some() {
+            self.close_sheet(window, cx);
+        } else if self.stop_commenting(cx) || !self.focus.is_focused(window) {
+            // Escape leaves a field before it leaves the screen.
+            self.focus.focus(window, cx);
+        } else if self.tab == Tab::Changes {
+            self.show_tab(Tab::Agent, window, cx);
+        } else {
+            self.show(None, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn on_stop(&mut self, _: &Stop, _: &mut Window, _: &mut Context<Self>) {
+        if let Some(t) = self.current()
+            && parts::busy(t)
+        {
+            self.send(Command::Stop(t.id.clone()));
+        }
+    }
+}

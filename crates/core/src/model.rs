@@ -196,7 +196,9 @@ pub struct Usage {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Command {
     New { request: String, done_when: Vec<Line>, shape: bool },
-    Build(TicketId),
+    /// Carries the lines the person saw. Pressing Build approves running their commands, and an
+    /// agent may have proposed another line a moment later.
+    Build(TicketId, Vec<Line>),
     Say(TicketId, String),
     Answer { ticket: TicketId, question: String, choice: usize },
     SetLines(TicketId, Vec<Line>),

@@ -65,9 +65,10 @@ pub fn remove_worktree(repo: &Path, place: &Place, delete_branch: bool) -> Resul
 pub fn tree(worktree: &Path) -> Result<String>;   // tree hash including untracked files, via a private index; the real index is untouched
 pub fn diff(place: &Place) -> Result<Diff>;       // base against the worktree, untracked included, suspicious files first
 pub fn conflicts(repo: &Path, place: &Place) -> Result<Vec<String>>;            // `git merge-tree`, touches nothing
-pub enum MergeResult { Merged(String), Conflicts(Vec<String>), CheckoutBusy(Vec<String>) }
-pub fn merge(repo: &Path, place: &Place, message: &str) -> Result<MergeResult>; // commits the worktree, brings the checkout's branch in, fast-forwards the checkout
-pub fn update(repo: &Path, place: &Place) -> Result<Vec<String>>;               // merges the checkout's HEAD into the worktree; returns conflicting files, left for the agent
+pub enum MergeResult { Merged(String), Conflicts(Vec<String>), CheckoutBusy(Vec<String>), Changed }
+pub fn merge(repo: &Path, place: &Place, message: &str, expected_tree: &str) -> Result<MergeResult>; // commits the worktree, brings the checkout's branch in, fast-forwards the checkout
+pub fn update(repo: &Path, place: &Place) -> Result<Updated>;  // Updated { conflicts, base }: save the new base
+                 // merges the checkout's HEAD into the worktree; returns conflicting files, left for the agent
 
 // setup.rs    .groundwork/setup.json. {repo} {worktree} {ticket} are replaced in every value. A missing file means defaults
 pub struct Setup { pub copy: Vec<String>, pub clone: Vec<String>, pub run: Vec<String>, pub env: BTreeMap<String, String>, pub checks: Vec<String>, pub app: Option<String>, pub at_once: usize }

@@ -52,8 +52,9 @@ enum Msg {
     Progress(TicketId, String),
     Prepared(TicketId, Result<Place>),
     Checked { ticket: TicketId, run: u64, line: usize, outcome: Outcome },
-    ChecksDone { ticket: TicketId, run: u64, merge: bool },
-    ReadyToMerge { ticket: TicketId, result: Result<Vec<String>>, tree: String },
+    /// `tree` is the worktree after the last check.
+    ChecksDone { ticket: TicketId, run: u64, merge: bool, tree: Result<String> },
+    ReadyToMerge { ticket: TicketId, run: u64, result: Result<(git::Updated, String)> },
     Merged(TicketId, Result<MergeResult>),
     Discarded(TicketId, Result<()>),
     Quit,
@@ -169,12 +170,18 @@ impl Backend for Engine {
 #[derive(Default)]
 struct Live {
     session: Option<Session>,
+    /// The id of a session that has not reported back yet, and whether it continues an older one.
+    starting: Option<(String, bool)>,
     /// Events from an older run are ignored.
     run: u64,
     waiting: VecDeque<Pending>,
     rounds: u32,
     checks: Option<Arc<AtomicBool>>,
+    /// Checks and merges in progress. Results from an older one are ignored.
+    job: u64,
     preparing: bool,
+    /// Set while git changes the person's branch, which can't be taken back halfway.
+    merging: bool,
 }
 
 struct Pending {
@@ -306,18 +313,22 @@ impl Worker {
             }
             Msg::Prepared(id, result) => self.prepared(&id, result),
             Msg::Checked { ticket, run, line, outcome } => {
-                if self.live.get(&ticket).is_some_and(|l| l.run == run)
+                if self.live.get(&ticket).is_some_and(|l| l.job == run)
                     && let Some(l) = self.ticket(&ticket).and_then(|t| t.done_when.get_mut(line))
                 {
                     l.result = outcome;
                 }
             }
-            Msg::ChecksDone { ticket, run, merge } => {
-                if self.live.get(&ticket).is_some_and(|l| l.run == run) {
-                    self.checks_done(&ticket, merge);
+            Msg::ChecksDone { ticket, run, merge, tree } => {
+                if self.live.get(&ticket).is_some_and(|l| l.job == run) {
+                    self.checks_done(&ticket, merge, tree);
                 }
             }
-            Msg::ReadyToMerge { ticket, result, tree } => self.ready_to_merge(&ticket, result, tree),
+            Msg::ReadyToMerge { ticket, run, result } => {
+                if self.live.get(&ticket).is_some_and(|l| l.job == run) {
+                    self.ready_to_merge(&ticket, result);
+                }
+            }
             Msg::Merged(id, result) => self.merged(&id, result),
             Msg::Discarded(id, result) => {
                 if let Err(e) = result {
@@ -335,23 +346,24 @@ impl Worker {
     // ---- what the person does ----
 
     fn command(&mut self, command: Command) {
+        let about = match &command {
+            Command::New { .. } => None,
+            Command::Build(id, _) | Command::Say(id, _) | Command::SetLines(id, _) | Command::Comment(id, _) => Some(id),
+            Command::Check(id) | Command::Stop(id) | Command::SendBack(id) | Command::Merge(id) | Command::Discard(id) => Some(id),
+            Command::Answer { ticket, .. } | Command::Looked { ticket, .. } => Some(ticket),
+        };
+        if about.is_some_and(|id| !self.command_allowed(id)) {
+            return;
+        }
         match command {
             Command::New { request, done_when, shape } => self.new_ticket(request, done_when, shape),
-            Command::Build(id) => self.build(&id),
+            Command::Build(id, seen) => {
+                self.set_lines(&id, seen);
+                self.build(&id);
+            }
             Command::Say(id, text) => self.say(&id, &text, true),
             Command::Answer { ticket, question, choice } => self.answer(&ticket, &question, choice),
-            Command::SetLines(id, lines) => {
-                if let Some(t) = self.ticket(&id) {
-                    let old = std::mem::take(&mut t.done_when);
-                    t.done_when = lines
-                        .into_iter()
-                        .map(|l| {
-                            let same = old.iter().find(|o| o.text == l.text && o.check == l.check);
-                            Line { result: same.map_or(Outcome::NotRun, |o| o.result.clone()), ..l }
-                        })
-                        .collect();
-                }
-            }
+            Command::SetLines(id, lines) => self.set_lines(&id, lines),
             Command::Looked { ticket, line, ok } => self.looked(&ticket, line, ok),
             Command::Check(id) => {
                 if self.peek(&id).is_some_and(|t| t.place.is_some()) && !self.busy(&id) {
@@ -368,6 +380,30 @@ impl Worker {
             Command::SendBack(id) => self.send_back(&id),
             Command::Merge(id) => self.merge(&id),
             Command::Discard(id) => self.discard(&id),
+        }
+    }
+
+    fn command_allowed(&self, id: &str) -> bool {
+        !self.live.get(id).is_some_and(|l| l.merging)
+    }
+
+    /// Replaces the lines. A result survives only if its line is unchanged.
+    fn set_lines(&mut self, id: &str, lines: Vec<Line>) {
+        // Running checks report by position, so they can't outlive the list they started from.
+        let checking = self.live.get(id).is_some_and(|l| l.checks.is_some());
+        self.cancel_checks(id);
+        if let Some(t) = self.ticket(id) {
+            let old = std::mem::take(&mut t.done_when);
+            t.done_when = lines
+                .into_iter()
+                .map(|l| {
+                    let same = old.iter().find(|o| o.text == l.text && o.check == l.check);
+                    Line { result: same.map_or(Outcome::NotRun, |o| o.result.clone()), ..l }
+                })
+                .collect();
+        }
+        if checking {
+            self.check(id, false);
         }
     }
 
@@ -418,6 +454,11 @@ impl Worker {
         }
         // The builder starts fresh from the agreed ticket, not from the exploring session.
         self.end_session(id);
+        if let Some(t) = self.ticket(id)
+            && t.state == State::Shaping
+        {
+            t.session = None;
+        }
         self.set(id, State::Working, "Waiting for a place");
         self.queue.push_back(id.to_string());
     }
@@ -503,6 +544,10 @@ impl Worker {
                 Err(e) => return self.fail(id, "Can't start", e),
             },
         };
+        let resuming = matches!(start, Start::Resume(_));
+        // A new session knows nothing, so it gets the whole ticket and not only the last message.
+        let whole = (!resuming && !read_only).then(|| build_message(t));
+        let message = whole.as_deref().unwrap_or(message);
         let env = if read_only { vec![] } else { self.setup.env(&self.repo, &cwd, id) };
         self.runs += 1;
         let run = self.runs;
@@ -528,8 +573,8 @@ impl Worker {
                 let live = self.live(id);
                 live.session = Some(session);
                 live.run = run;
+                live.starting = Some((session_id, resuming));
                 if let Some(t) = self.ticket(id) {
-                    t.session = Some(session_id);
                     t.state = if read_only { State::Shaping } else { State::Working };
                     t.status = "Starting".into();
                 }
@@ -587,7 +632,7 @@ impl Worker {
         let Some(p) = live.waiting.remove(at) else { return };
         let label = p.question.options[choice].label.clone();
         let reply = match p.question.kind {
-            QuestionKind::Decision => json!({ "label": label }),
+            QuestionKind::Decision => json!(label),
             QuestionKind::Permission => {
                 if label == ALWAYS
                     && let Some(rule) = p.rule
@@ -622,7 +667,10 @@ impl Worker {
 
     fn looked(&mut self, id: &str, line: usize, ok: bool) {
         let Some(place) = self.peek(id).and_then(|t| t.place.clone()) else { return };
-        let tree = git::tree(&place.path).unwrap_or_default();
+        let tree = match git::tree(&place.path) {
+            Ok(tree) => tree,
+            Err(e) => return self.note(id, format!("Can't record that: {e:#}")),
+        };
         let Some(t) = self.ticket(id) else { return };
         let Some(l) = t.done_when.get_mut(line).filter(|l| l.check == Check::Look) else { return };
         l.result = if ok {
@@ -658,6 +706,11 @@ impl Worker {
     fn event(&mut self, id: &str, event: Event) {
         match event {
             Event::Started { .. } => {
+                if let Some((session, _)) = self.live(id).starting.take()
+                    && let Some(t) = self.ticket(id)
+                {
+                    t.session = Some(session);
+                }
                 self.ws.problem = None;
                 self.set_status(id, "Thinking");
             }
@@ -689,7 +742,7 @@ impl Worker {
             }
             Event::TurnDone { ok, message, tokens } => {
                 if let Some(t) = self.ticket(id) {
-                    t.tokens = t.tokens.max(tokens);
+                    t.tokens += tokens;
                 }
                 self.drop_questions(id);
                 let shaping = self.peek(id).is_some_and(|t| t.state == State::Shaping);
@@ -716,6 +769,16 @@ impl Worker {
             Event::Exited { code, stderr } => {
                 self.drop_questions(id);
                 self.live(id).session = None;
+                if let Some((_, true)) = self.live(id).starting.take() {
+                    // Claude Code no longer has that session. The ticket holds everything that matters.
+                    if let Some(t) = self.ticket(id) {
+                        t.session = None;
+                        let shaping = t.state == State::Shaping;
+                        let message = if shaping { shaping_message(&t.request) } else { String::new() };
+                        self.start_session(id, shaping, &message);
+                    }
+                    return;
+                }
                 if self.peek(id).is_some_and(|t| t.state == State::Working || t.state == State::Shaping && t.status != "Ready to build") {
                     let why = if stderr.trim().is_empty() { format!("exit code {code:?}") } else { tail(&stderr, 600) };
                     self.fail(id, "Claude Code stopped", why);
@@ -750,7 +813,7 @@ impl Worker {
             },
             Request::Ask { ticket, text, options } => {
                 if self.peek(&ticket).is_none() || options.is_empty() {
-                    let _ = reply.send(json!({ "error": "Nobody can answer this. Choose yourself and report it with `chose`." }));
+                    let _ = reply.send(Value::Null);
                     return;
                 }
                 let question = Question { id: format!("q{}", self.next()), kind: QuestionKind::Decision, text, options };
@@ -767,9 +830,9 @@ impl Worker {
                                 t.done_when.push(new);
                             }
                         }
-                        json!({ "ok": true })
+                        json!("Added. The person will see them.")
                     }
-                    _ => json!({ "error": "Done when is agreed and can only be changed by the person." }),
+                    _ => json!("Not changed. Done when is agreed, and only the person can change it now."),
                 };
                 let _ = reply.send(answer);
             }
@@ -777,7 +840,7 @@ impl Worker {
                 if let Some(t) = self.ticket(&ticket) {
                     t.by_claude.push(text);
                 }
-                let _ = reply.send(json!({ "ok": true }));
+                let _ = reply.send(json!("Recorded."));
             }
         }
     }
@@ -811,12 +874,21 @@ impl Worker {
     fn ask_permission(&mut self, id: TicketId, payload: &Value, reply: Sender<Value>) {
         let tool = payload["tool_name"].as_str().unwrap_or("a tool").to_string();
         let input = &payload["tool_input"];
-        let what = ["command", "file_path", "url", "query"]
-            .iter()
-            .find_map(|k| input[*k].as_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| input.to_string());
-        let rule = format!("{tool}\u{0}{what}");
+        let main = ["command", "file_path", "url", "query"].iter().find(|k| input[**k].is_string());
+        let what = main.and_then(|k| input[*k].as_str()).map_or_else(|| input.to_string(), str::to_string);
+        // Everything else the call would do is shown too, and "always" means exactly this call.
+        let mut rest = input.clone();
+        if let Some(rest) = rest.as_object_mut() {
+            rest.remove("description");
+        }
+        let rule = format!("{id}\u{0}{tool}\u{0}{rest}");
+        if let (Some(rest), Some(main)) = (rest.as_object_mut(), main) {
+            rest.remove(*main);
+        }
+        let more = match rest.as_object() {
+            Some(o) if main.is_some() && !o.is_empty() => format!("\n{rest}"),
+            _ => String::new(),
+        };
         if self.always.contains(&rule) {
             let _ = reply.send(permission(true));
             return;
@@ -828,8 +900,8 @@ impl Worker {
         let question = Question {
             id: format!("q{}", self.next()),
             kind: QuestionKind::Permission,
-            text: if tool == "Bash" { what } else { format!("{tool} {what}") },
-            options: [(ONCE, ""), (ALWAYS, "Until Groundwork quits"), (NO, "")]
+            text: if tool == "Bash" { format!("{what}{more}") } else { format!("{tool} {what}{more}") },
+            options: [(ONCE, ""), (ALWAYS, "Exactly this, in this ticket, until Groundwork quits"), (NO, "")]
                 .map(|(l, d)| Choice { label: l.into(), detail: d.into() })
                 .into(),
         };
@@ -851,7 +923,7 @@ impl Worker {
         for p in live.waiting.drain(..) {
             let _ = p.reply.send(match p.question.kind {
                 QuestionKind::Permission => permission(false),
-                QuestionKind::Decision => json!({ "error": "The person stopped this." }),
+                QuestionKind::Decision => Value::Null,
             });
         }
         if let Some(t) = self.ticket(id) {
@@ -871,13 +943,16 @@ impl Worker {
     // ---- checks ----
 
     fn busy(&self, id: &str) -> bool {
-        self.live.get(id).is_some_and(|l| l.preparing || l.checks.is_some())
+        self.live.get(id).is_some_and(|l| l.preparing || l.merging || l.checks.is_some())
             || self.peek(id).is_some_and(|t| t.state == State::Working && !self.queue.iter().any(|q| q == id))
     }
 
     fn cancel_checks(&mut self, id: &str) {
-        if let Some(cancel) = self.live.get_mut(id).and_then(|l| l.checks.take()) {
-            cancel.store(true, Ordering::Relaxed);
+        if let Some(live) = self.live.get_mut(id) {
+            live.job = 0;
+            if let Some(cancel) = live.checks.take() {
+                cancel.store(true, Ordering::Relaxed);
+            }
         }
         if let Some(t) = self.ticket(id) {
             for l in &mut t.done_when {
@@ -891,13 +966,14 @@ impl Worker {
     /// Runs every command line. `merge` continues with the merge when they pass.
     fn check(&mut self, id: &str, merge: bool) {
         let Some(place) = self.peek(id).and_then(|t| t.place.clone()) else { return };
+        let repo = self.repo.clone();
         let Some(t) = self.ticket(id) else { return };
         let commands: Vec<(usize, String)> = t
             .done_when
             .iter()
             .enumerate()
             .filter_map(|(i, l)| match &l.check {
-                Check::Command(c) => Some((i, c.clone())),
+                Check::Command(c) => Some((i, crate::setup::fill(c, &repo, &place.path, id))),
                 _ => None,
             })
             .collect();
@@ -907,36 +983,34 @@ impl Worker {
         self.set(id, State::Checking, "Checking");
         let cancel = Arc::new(AtomicBool::new(false));
         let env = self.setup.env(&self.repo, &place.path, id);
+        let run = self.next();
         let live = self.live(id);
         live.checks = Some(cancel.clone());
-        if live.run == 0 {
-            // No session is running, but results still need a run to belong to.
-            self.runs += 1;
-            let run = self.runs;
-            self.live(id).run = run;
-        }
-        let run = self.live(id).run;
+        live.job = run;
         let (tx, ticket) = (self.tx.clone(), id.to_string());
         thread::spawn(move || {
             for (line, command) in commands {
-                let tree = git::tree(&place.path).unwrap_or_default();
                 let at = now();
-                let outcome = match checks::run(&command, &place.path, &env, CHECK_TIMEOUT, &cancel) {
-                    Ok(r) if r.ok => Outcome::Passed { at, tree, output: r.output },
-                    Ok(r) if r.timed_out => Outcome::Failed { at, tree, output: format!("Timed out\n{}", r.output) },
-                    Ok(r) => Outcome::Failed { at, tree, output: r.output },
-                    Err(e) => Outcome::Failed { at, tree, output: format!("{e:#}") },
+                let outcome = match git::tree(&place.path) {
+                    Err(e) => Outcome::Failed { at, tree: String::new(), output: format!("Can't read the folder: {e:#}") },
+                    Ok(tree) => match checks::run(&command, &place.path, &env, CHECK_TIMEOUT, &cancel) {
+                        Ok(r) if r.ok => Outcome::Passed { at, tree, output: r.output },
+                        Ok(r) if r.timed_out => Outcome::Failed { at, tree, output: format!("Timed out\n{}", r.output) },
+                        Ok(r) => Outcome::Failed { at, tree, output: r.output },
+                        Err(e) => Outcome::Failed { at, tree, output: format!("{e:#}") },
+                    },
                 };
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }
                 let _ = tx.send(Msg::Checked { ticket: ticket.clone(), run, line, outcome });
             }
-            let _ = tx.send(Msg::ChecksDone { ticket, run, merge });
+            let tree = git::tree(&place.path);
+            let _ = tx.send(Msg::ChecksDone { ticket, run, merge, tree });
         });
     }
 
-    fn checks_done(&mut self, id: &str, merge: bool) {
+    fn checks_done(&mut self, id: &str, merge: bool, tree: Result<String>) {
         self.live(id).checks = None;
         let Some(t) = self.peek(id) else { return };
         let failed: Vec<(String, String)> = t
@@ -950,7 +1024,14 @@ impl Worker {
             .collect();
         if failed.is_empty() {
             if merge {
-                self.finish_merge(id);
+                match tree {
+                    Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
+                    Ok(tree) if self.peek(id).is_some_and(|t| proven_for(t, &tree)) => self.finish_merge(id, tree),
+                    Ok(_) => {
+                        self.set(id, State::Ready, "Changed while checking");
+                        self.note(id, "Not merged. A check changed files, so its result no longer counts");
+                    }
+                }
             } else {
                 self.end_session(id);
                 self.settle(id);
@@ -1002,18 +1083,23 @@ impl Worker {
         self.drop_questions(id);
         self.end_session(id);
         self.set(id, State::Checking, "Merging");
+        let run = self.next();
+        self.live(id).job = run;
         let (tx, repo, ticket) = (self.tx.clone(), self.repo.clone(), id.to_string());
         thread::spawn(move || {
-            let result = git::update(&repo, &place);
-            let tree = git::tree(&place.path).unwrap_or_default();
-            let _ = tx.send(Msg::ReadyToMerge { ticket, result, tree });
+            let result = git::update(&repo, &place).and_then(|u| Ok((u, git::tree(&place.path)?)));
+            let _ = tx.send(Msg::ReadyToMerge { ticket, run, result });
         });
     }
 
-    fn ready_to_merge(&mut self, id: &str, result: Result<Vec<String>>, tree: String) {
+    fn ready_to_merge(&mut self, id: &str, result: Result<(git::Updated, String)>) {
+        if let (Ok((updated, _)), Some(place)) = (&result, self.ticket(id).and_then(|t| t.place.as_mut())) {
+            place.base = updated.base.clone();
+        }
         match result {
             Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
-            Ok(files) if !files.is_empty() => {
+            Ok((updated, _)) if !updated.conflicts.is_empty() => {
+                let files = updated.conflicts;
                 self.note(id, format!("Conflicts: {}", files.join(", ")));
                 self.set(id, State::Working, "Resolving conflicts");
                 self.say(
@@ -1025,27 +1111,21 @@ impl Worker {
                     false,
                 );
             }
-            Ok(_) => {
-                let current = |l: &Line| match &l.result {
-                    Outcome::Passed { tree: t, .. } => *t == tree,
-                    _ => false,
-                };
-                let fresh = self
-                    .peek(id)
-                    .is_some_and(|t| t.done_when.iter().filter(|l| matches!(l.check, Check::Command(_))).all(current));
-                if fresh { self.finish_merge(id) } else { self.check(id, true) }
+            Ok((_, tree)) => {
+                if self.peek(id).is_some_and(|t| proven_for(t, &tree)) { self.finish_merge(id, tree) } else { self.check(id, true) }
             }
         }
     }
 
-    fn finish_merge(&mut self, id: &str) {
+    fn finish_merge(&mut self, id: &str, tree: String) {
         let Some(t) = self.peek(id) else { return };
         let Some(place) = t.place.clone() else { return };
         let message = commit_message(t);
         self.set(id, State::Checking, "Merging");
+        self.live(id).merging = true;
         let (tx, repo, id) = (self.tx.clone(), self.repo.clone(), id.to_string());
         thread::spawn(move || {
-            let result = git::merge(&repo, &place, &message);
+            let result = git::merge(&repo, &place, &message, &tree);
             if matches!(result, Ok(MergeResult::Merged(_))) {
                 let _ = git::remove_worktree(&repo, &place, true);
             }
@@ -1054,6 +1134,7 @@ impl Worker {
     }
 
     fn merged(&mut self, id: &str, result: Result<MergeResult>) {
+        self.live(id).merging = false;
         match result {
             Ok(MergeResult::Merged(commit)) => {
                 self.set(id, State::Merged, "Merged");
@@ -1066,6 +1147,10 @@ impl Worker {
                 if let Ok(setup) = Setup::load(&self.repo) {
                     self.setup = setup;
                 }
+            }
+            Ok(MergeResult::Changed) => {
+                self.set(id, State::Ready, "Changed since the checks");
+                self.note(id, "Not merged. Something changed after the checks ran");
             }
             Ok(MergeResult::Conflicts(files)) => self.fail(id, "Conflicts", files.join(", ")),
             Ok(MergeResult::CheckoutBusy(files)) => {
@@ -1089,6 +1174,15 @@ impl Worker {
             let _ = tx.send(Msg::Discarded(id, result));
         });
     }
+}
+
+/// Every command line passed against exactly this tree. A person's yes is not repeated for each merge.
+fn proven_for(t: &Ticket, tree: &str) -> bool {
+    !tree.is_empty()
+        && t.done_when
+            .iter()
+            .filter(|l| matches!(l.check, Check::Command(_)))
+            .all(|l| matches!(&l.result, Outcome::Passed { tree: t, .. } if t == tree))
 }
 
 const ONCE: &str = "Once";
@@ -1164,8 +1258,9 @@ fn permission(allow: bool) -> Value {
     json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
 }
 
+/// Null withdraws a question and denies a hook.
 fn gone() -> Value {
-    json!({ "error": "Groundwork is closing." })
+    Value::Null
 }
 
 /// True for a plain `git push` anywhere in the command. Easy to disguise, so it is a reminder and not a guard.
