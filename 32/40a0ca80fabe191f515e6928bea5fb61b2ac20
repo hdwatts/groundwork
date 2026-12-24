@@ -1,0 +1,36 @@
+crates/app/src/app/mod.rs
+  s_3ebc03e36183a7::t_030fbd6225102b 110-112,129,136,274-275,356-360,376,389,428,483-485
+crates/app/src/app/tests.rs
+  s_3ebc03e36183a7::t_35b735954d77d2 673-707
+  s_3ebc03e36183a7::t_a2badbdc92e3db 521-672
+crates/app/src/app/terminal.rs
+  s_3ebc03e36183a7::t_04a9098b3d1b78 920
+  s_3ebc03e36183a7::t_5ea898aaa753e1 1346
+  s_3ebc03e36183a7::t_5ce38abbad6b1e 91-93,195,197,219-221,240-241,251,254-256,290-379,383-404,406-429,433-450,625-640
+  s_3ebc03e36183a7::t_f517cdd7f8d440 49,113,146-147,199,204,223,225-227,492,886-889
+  s_3ebc03e36183a7::t_179bd2bd19667a 22,859
+  s_3ebc03e36183a7::t_35b735954d77d2 90,196,239
+  s_3ebc03e36183a7::t_c8839e78505379 995,1021,1088
+  s_3ebc03e36183a7::t_a41544e297482d 2-4,6-7,9-21,23-48,50-69,72-89,94-103,105-112,114-145,148-194,198,200-203,205-218,222,224,228-238,242-250,252-253,257-289,380-382,405,430-432,451-491,493-624,641-668,671-858,860-885,890-919,921-994,996-1020,1022-1087,1089-1345,1347-1363
+crates/app/Cargo.toml
+  s_3ebc03e36183a7::t_5ce38abbad6b1e 18-19
+  s_3ebc03e36183a7::t_030fbd6225102b 17
+Cargo.lock
+  s_3ebc03e36183a7::t_7b4c2a1cec37df 3289-3290,3292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3240a0ca80fabe191f515e6928bea5fb61b2ac20",
+  "prompts": {},
+  "sessions": {
+    "s_3ebc03e36183a7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39d8c73e-dbda-445e-8b4f-f705fd965b62",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
