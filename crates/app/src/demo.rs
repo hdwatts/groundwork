@@ -199,6 +199,7 @@ impl Inside {
             }
             Command::Say(_, text) => {
                 t.transcript.push(Entry::You(text));
+                t.question = None;
                 if matches!(t.state, State::Ready | State::Stopped) {
                     work(t);
                 }

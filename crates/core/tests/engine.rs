@@ -462,3 +462,27 @@ fn a_save_during_the_checks_of_a_merge_calls_the_merge_off() {
     let diff = app.engine.diff(&id).unwrap();
     assert_eq!(diff.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["notes.txt"]);
 }
+
+#[test]
+fn a_typed_message_answers_the_open_question() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:ask Which one?", false);
+    app.until("a question", |w| w.tickets[0].question.is_some());
+    app.engine.send(Command::Say(id.clone(), "Neither, round down".into()));
+    app.state(&id, State::Ready);
+    let t = app.t(&id);
+    assert!(t.question.is_none());
+    assert!(t.transcript.iter().any(|e| matches!(e, Entry::Claude(s) if s.contains("with Neither, round down"))), "{t:#?}");
+    assert!(t.transcript.iter().any(|e| matches!(e, Entry::You(s) if s.contains("invoices use?") && s.contains("Neither"))));
+}
+
+#[test]
+fn a_typed_message_never_allows_a_permission() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:permission Edit it.", false);
+    app.until("a permission question", |w| w.tickets[0].question.is_some());
+    app.engine.send(Command::Say(id.clone(), "yes, allow it".into()));
+    app.until("the end", |w| w.tickets[0].status == "No changes");
+    assert!(app.engine.diff(&id).unwrap().files.is_empty());
+    assert!(app.t(&id).transcript.iter().any(|e| matches!(e, Entry::Claude(s) if s.contains("They said: yes, allow it"))));
+}

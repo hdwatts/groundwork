@@ -24,6 +24,19 @@ fn order(t: &Ticket) -> u8 {
     }
 }
 
+/// The message field at the bottom of a card.
+fn message_box(draft: &Entity<TextareaState>, title: &str) -> Div {
+    div()
+        .flex_none()
+        .mx(px(10.))
+        .mb(px(10.))
+        .rounded(px(10.))
+        .bg(c(0xffffff12))
+        .border_1()
+        .border_color(c(0xffffff14))
+        .child(message_field(draft, title))
+}
+
 impl Shell {
     pub fn overview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ws = self.ws.clone();
@@ -116,7 +129,10 @@ impl Shell {
                 )
             });
         let body = match self.question(t, cx) {
-            Some(q) => q.into_any_element(),
+            Some(q) => {
+                let draft = self.draft(&t.id, window, cx);
+                v_flex().flex_1().child(q.flex_1()).child(message_box(&draft, &t.title)).into_any_element()
+            }
             None if matches!(t.state, State::Ready | State::Merged) => self.result(t, cx),
             None => {
                 let draft = self.draft(&t.id, window, cx);
@@ -131,17 +147,7 @@ impl Shell {
                             .child(tail(t, cx))
                             .on_click(opens(&t.id, cx)),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .mx(px(10.))
-                            .mb(px(10.))
-                            .rounded(px(10.))
-                            .bg(c(0xffffff12))
-                            .border_1()
-                            .border_color(c(0xffffff14))
-                            .child(message_field(&draft, &t.title)),
-                    )
+                    .child(message_box(&draft, &t.title))
                     .into_any_element()
             }
         };

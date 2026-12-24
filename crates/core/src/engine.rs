@@ -701,6 +701,11 @@ impl Worker {
         if t.state == State::Merged {
             return;
         }
+        // While a question is open the agent waits for it and reads nothing else.
+        if from_person && self.answer_in_words(id, text) {
+            return;
+        }
+        let Some(t) = self.ticket(id) else { return };
         if from_person {
             t.transcript.push(Entry::You(text.to_string()));
         }
@@ -730,6 +735,26 @@ impl Worker {
         } else {
             self.start_session(id, shaping, text);
         }
+    }
+
+    /// What the person typed is the answer to the question on screen. For a permission it is a no
+    /// with the reason, never a yes. False if nothing was asked.
+    fn answer_in_words(&mut self, id: &str, text: &str) -> bool {
+        let live = self.live(id);
+        let Some(p) = live.waiting.pop_front() else { return false };
+        live.rounds = 0;
+        let _ = p.reply.send(match p.question.kind {
+            QuestionKind::Decision => json!(text),
+            QuestionKind::Permission => denied(&format!("The person did not allow this. They said: {text}")),
+        });
+        if let Some(t) = self.ticket(id) {
+            t.transcript.push(Entry::You(match p.question.kind {
+                QuestionKind::Decision => format!("{}\n{text}", p.question.text),
+                QuestionKind::Permission => format!("{NO}: {}\n{text}", p.question.text),
+            }));
+        }
+        self.show_next_question(id);
+        true
     }
 
     fn answer(&mut self, id: &str, question: &str, choice: usize) {
@@ -1468,6 +1493,8 @@ fn shaping_message(request: &str) -> String {
          1. Look at how the code does similar things today, and tell me briefly, naming files.\n\
          2. Ask me the few questions that really matter, one at a time, with the AskUserQuestion tool.\n\
          3. Propose what must be true when this is done in a block exactly like this: short lines, each with a command that proves it where possible.\n\n{}\n\n\
+         Look up every package, file and script a command names; don't guess them from folder names. \
+         A command must fail while its line is not true yet, so mind that a test filter that matches nothing passes.\n\
          Then stop.",
         proposal::DONE_WHEN
     )
@@ -1519,9 +1546,14 @@ fn commit_message(t: &Ticket) -> String {
 }
 
 fn permission(allow: bool) -> Value {
-    let decision =
-        if allow { json!({ "behavior": "allow" }) } else { json!({ "behavior": "deny", "message": "The person said no." }) };
-    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
+    if !allow {
+        return denied("The person said no.");
+    }
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "allow" } } })
+}
+
+fn denied(why: &str) -> Value {
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "deny", "message": why } } })
 }
 
 /// Null withdraws a question and denies a hook.
