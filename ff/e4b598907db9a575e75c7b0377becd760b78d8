@@ -1,0 +1,20 @@
+crates/app/src/app/terminal.rs
+  s_5f63fa31c889c4::t_2eac03eaf17a17 548,655-665,1371-1380
+  s_5f63fa31c889c4::t_24c904ea487ccf 1381-1382
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ffe4b598907db9a575e75c7b0377becd760b78d8",
+  "prompts": {},
+  "sessions": {
+    "s_5f63fa31c889c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12431e5e-d61f-4577-bfd1-fdf161bf77e1",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
