@@ -423,19 +423,17 @@ impl Shell {
         let id = t.id.clone();
         let output = matches!(&l.result, Outcome::Passed { .. } | Outcome::Failed { .. })
             && l.check != Check::Look;
-        let under = match &l.check {
+        let (name, under) = line_text(l);
+        let under = under.map(|text| match &l.check {
             // Complete, because pressing Build approves it.
-            Check::Command(command) => div()
+            Check::Command(_) => div()
                 .font_family(mono(cx))
                 .text_size(px(12.))
                 .line_height(px(17.))
-                .child(exact(command)),
-            Check::Look => div().text_size(px(12.5)).line_height(px(17.)).child("Look"),
-            Check::None => div()
-                .text_size(px(12.5))
-                .line_height(px(17.))
-                .child("No check"),
-        };
+                .child(text),
+            _ => div().text_size(px(12.5)).line_height(px(17.)).child(text),
+        });
+        let named_by_command = under.is_none();
         let row = gpui_kit::base::Button::new(SharedString::from(format!("line-{i}")))
             .accessibility_label(l.text.clone())
             .aria_description(result_name(&l.result))
@@ -469,9 +467,11 @@ impl Shell {
                         div()
                             .font_weight(WEIGHT_MEDIUM)
                             .line_height(px(19.))
-                            .child(exact(&l.text)),
+                            // A name that is the command reads as one.
+                            .when(named_by_command, |d| d.font_family(mono(cx)).text_size(px(12.5)))
+                            .child(name),
                     )
-                    .child(under.text_color(c(SOFT))),
+                    .when_some(under, |d, under| d.child(under.text_color(c(SOFT)))),
             )
             .when(output, |b| {
                 b.child(icon(icons::EYE, 16.).mt(px(2.)).text_color(c(DIM)))
@@ -569,6 +569,18 @@ impl Shell {
         }
         all
     }
+}
+
+/// What a line of Done when draws: its name, and under it what checks it, unless the
+/// name is the command itself.
+pub fn line_text(l: &Line) -> (String, Option<String>) {
+    let under = match &l.check {
+        Check::Command(command) if *command == l.text => None,
+        Check::Command(command) => Some(exact(command)),
+        Check::Look => Some("Look".into()),
+        Check::None => Some("No check".into()),
+    };
+    (exact(&l.text), under)
 }
 
 /// Where the lines are among the inspector's children.

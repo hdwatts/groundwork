@@ -210,6 +210,27 @@ fn command(text: &str) -> Line {
     }
 }
 
+#[test]
+fn a_line_named_by_its_command_shows_it_once() {
+    let same = Line {
+        text: "cargo test".into(),
+        check: Check::Command("cargo test".into()),
+        result: Outcome::NotRun,
+    };
+    assert_eq!(ticket::line_text(&same), ("cargo test".into(), None));
+    assert_eq!(
+        ticket::line_text(&command("a")),
+        ("a".into(), Some("run a".into()))
+    );
+    // Only the same text counts: what differs is still shown.
+    let spaced = Line {
+        text: "cargo test".into(),
+        check: Check::Command("cargo test ".into()),
+        result: Outcome::NotRun,
+    };
+    assert_eq!(ticket::line_text(&spaced).1.as_deref(), Some("cargo test "));
+}
+
 #[gpui_kit::test]
 fn build_sends_only_lines_that_were_on_screen(cx: &mut TestAppContext) {
     let rig = start(cx, true);
