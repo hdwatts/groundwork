@@ -73,6 +73,13 @@ fn ink(hex: u32) -> HighlightStyle {
     }
 }
 
+/// A line of code with nothing hidden, coloured.
+pub fn line(text: &str) -> StyledText {
+    let text = super::parts::exact(text);
+    let marks = colour(&text);
+    StyledText::new(text).with_highlights(marks)
+}
+
 /// Strings, comments, words and numbers.
 pub fn colour(text: &str) -> Vec<(Range<usize>, HighlightStyle)> {
     let mut out = Vec::new();

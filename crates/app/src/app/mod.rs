@@ -58,6 +58,12 @@ pub fn run(backend: Arc<dyn Backend>, snapshots: Receiver<Arc<Workspace>>) {
         .run(move |cx| {
             init(cx);
             cx.activate(true);
+            let closing = backend.clone();
+            cx.on_app_quit(move |_| {
+                let closing = closing.clone();
+                async move { closing.quit() }
+            })
+            .detach();
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -186,6 +192,8 @@ pub enum Sheet {
         line: usize,
     },
     Discard(TicketId),
+    /// The lines of Done when, as fields.
+    Lines(TicketId),
 }
 
 struct Draft {
@@ -199,8 +207,6 @@ struct Log {
     width: Pixels,
     entries: usize,
     question: Option<(String, String)>,
-    /// When a question last appeared while the ticket was open.
-    fresh: Option<Instant>,
 }
 
 impl Log {
@@ -212,6 +218,29 @@ impl Log {
 struct NewLine {
     text: Entity<InputState>,
     command: Entity<InputState>,
+}
+
+/// How long something must have been on screen before a press accepts it, so what
+/// arrives under a moving finger is not approved.
+const SETTLE: Duration = Duration::from_millis(700);
+/// The same for answering with a number key.
+const ANSWER: Duration = Duration::from_millis(500);
+
+fn settled(since: Instant, wait: Duration, cx: &App) -> bool {
+    cx.background_executor().now().saturating_duration_since(since) >= wait
+}
+
+fn redraw_after(wait: Duration, cx: &mut Context<Shell>) {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(wait).await;
+        this.update(cx, |_, cx| cx.notify()).ok();
+    })
+    .detach();
+}
+
+/// A question as a person reads it: another text under the same id is another question.
+fn asked(t: &Ticket) -> Option<(String, String)> {
+    t.question.as_ref().map(|q| (q.id.clone(), q.text.clone()))
 }
 
 pub struct Shell {
@@ -228,6 +257,15 @@ pub struct Shell {
     logs: HashMap<TicketId, Log>,
     changes: HashMap<TicketId, changes::Changes>,
     shown: Option<ticket::Shown>,
+    /// When each open question was first seen.
+    asked: HashMap<TicketId, ((String, String), Instant)>,
+    /// When the screen last changed to another ticket.
+    opened: Option<Instant>,
+    /// The setup commands as last drawn, and since when.
+    trust: Option<(Vec<String>, Instant)>,
+    trust_scroll: ScrollHandle,
+    trust_focus: FocusHandle,
+    editor: Option<sheets::Editor>,
     inspector: ScrollHandle,
     request: Entity<TextareaState>,
     lines: Vec<NewLine>,
@@ -312,6 +350,12 @@ impl Shell {
             logs: HashMap::new(),
             changes: HashMap::new(),
             shown: None,
+            asked: HashMap::new(),
+            opened: None,
+            trust: None,
+            trust_scroll: ScrollHandle::new(),
+            trust_focus: cx.focus_handle(),
+            editor: None,
             inspector: ScrollHandle::new(),
             request,
             lines: vec![],
@@ -332,6 +376,26 @@ impl Shell {
                 log.follow(before.tickets.iter().find(|t| t.id == *id), t);
             }
         }
+        let now = cx.background_executor().now();
+        let known = std::mem::take(&mut self.asked);
+        self.asked = ws
+            .tickets
+            .iter()
+            .filter_map(|t| {
+                let question = asked(t)?;
+                let since = known.get(&t.id).filter(|(q, _)| *q == question).map_or(now, |k| k.1);
+                Some((t.id.clone(), (question, since)))
+            })
+            .collect();
+        if ws.trust.is_none() {
+            if self.trust.take().is_some() {
+                let back = if self.sheet.is_some() { &self.sheet_focus } else { &self.focus };
+                back.focus(window, cx);
+            }
+        } else if before.trust.is_none() {
+            // What is typed now must not reach a field behind the sheet.
+            self.trust_focus.focus(window, cx);
+        }
         let gone = |id: &TicketId| !ws.tickets.iter().any(|t| t.id == *id);
         self.logs.retain(|id, _| !gone(id));
         self.drafts.retain(|id, _| !gone(id));
@@ -339,13 +403,18 @@ impl Shell {
         if self.open.as_ref().is_some_and(gone) {
             self.show(None, window, cx);
         }
-        if let Some(Sheet::Output { ticket, .. } | Sheet::Discard(ticket)) = &self.sheet
+        if let Some(Sheet::Output { ticket, .. } | Sheet::Discard(ticket) | Sheet::Lines(ticket)) = &self.sheet
             && gone(ticket)
         {
             self.close_sheet(window, cx);
         }
         self.refresh_changes(cx);
         cx.notify();
+    }
+
+    /// Something lies over the screen and takes the keys.
+    fn covered(&self) -> bool {
+        self.sheet.is_some() || self.ws.trust.is_some()
     }
 
     fn send(&self, command: Command) {
@@ -372,6 +441,7 @@ impl Shell {
     fn show(&mut self, id: Option<TicketId>, window: &mut Window, cx: &mut Context<Self>) {
         if self.open != id {
             self.tab = Tab::Agent;
+            self.opened = Some(cx.background_executor().now());
             self.inspector.set_offset(Point::default());
         }
         self.open = id;
@@ -381,7 +451,7 @@ impl Shell {
     }
 
     fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open.is_some() && self.sheet.is_none() {
+        if self.open.is_some() && !self.covered() {
             self.tab = tab;
             self.focus.focus(window, cx);
             self.refresh_changes(cx);
@@ -477,7 +547,7 @@ impl Shell {
 
     fn on_answer(&mut self, answer: &Answer, window: &mut Window, cx: &mut Context<Self>) {
         // Only where the question is on screen.
-        if self.sheet.is_some() || (self.open.is_some() && self.tab != Tab::Agent) {
+        if self.covered() || (self.open.is_some() && self.tab != Tab::Agent) {
             return;
         }
         let id = match &self.open {
@@ -488,17 +558,16 @@ impl Shell {
                 asking
                     .next()
                     .filter(|_| asking.next().is_none())
+                    // A permission is given only where its ticket is open.
+                    .filter(|t| t.question.as_ref().is_some_and(|q| q.kind != QuestionKind::Permission))
                     .map(|t| t.id.clone())
             }
         };
         if let Some(id) = id {
             // A key meant for something else must not answer a question that just appeared.
-            if self
-                .logs
-                .get(&id)
-                .and_then(|l| l.fresh)
-                .is_some_and(|at| at.elapsed() < Duration::from_millis(500))
-            {
+            let seen = self.asked.get(&id).is_some_and(|(_, at)| settled(*at, ANSWER, cx))
+                && self.opened.is_none_or(|at| settled(at, ANSWER, cx));
+            if !seen {
                 return;
             }
             self.answer(&id, answer.0, window, cx);
@@ -506,8 +575,12 @@ impl Shell {
     }
 
     fn on_submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ws.trust.is_some() {
+            return;
+        }
         match &self.sheet {
             Some(Sheet::New) => return self.create(false, window, cx),
+            Some(Sheet::Lines(_)) => return self.save_lines(window, cx),
             Some(_) => return,
             None => {}
         }
@@ -528,6 +601,9 @@ impl Shell {
     }
 
     fn on_back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ws.trust.is_some() {
+            return;
+        }
         if self.sheet.is_some() {
             self.close_sheet(window, cx);
         } else if self.stop_commenting(cx) || !self.focus.is_focused(window) {
@@ -542,7 +618,8 @@ impl Shell {
     }
 
     fn on_stop(&mut self, _: &Stop, _: &mut Window, _: &mut Context<Self>) {
-        if let Some(t) = self.current()
+        if !self.covered()
+            && let Some(t) = self.current()
             && parts::busy(t)
         {
             self.send(Command::Stop(t.id.clone()));

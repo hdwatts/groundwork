@@ -268,7 +268,7 @@ pub fn diff(place: &Place) -> Result<Diff> {
         bail!("Git's patch has more files than its list");
     }
     files.sort_by_key(|f| f.suspicion.is_none());
-    Ok(Diff { files })
+    Ok(Diff { files, tree: now })
 }
 
 // Running git
@@ -1087,7 +1087,7 @@ mod tests {
         let w = world(&[("in/a", "a"), ("out/b", "b")]);
         sh(w.wt(), &["sparse-checkout", "set", "in"]);
         assert!(!w.wt().join("out/b").exists());
-        assert_eq!(diff(&w.place).unwrap(), Diff::default());
+        assert!(diff(&w.place).unwrap().files.is_empty());
     }
 
     // Diff

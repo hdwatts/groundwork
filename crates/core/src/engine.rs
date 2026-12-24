@@ -26,6 +26,8 @@ pub trait Backend: Send + Sync {
     fn send(&self, command: Command);
     /// Runs git. Call it away from the interface thread.
     fn diff(&self, ticket: &TicketId) -> Result<Diff>;
+    /// The app is closing. Stops every agent and returns when tickets are saved.
+    fn quit(&self) {}
 }
 
 pub struct Config {
@@ -114,6 +116,7 @@ impl Engine {
                 repo_name: name,
                 tickets,
                 usage: Usage::default(),
+                trust: untrusted(&config.data, &setup),
                 problem: claude.is_none().then(|| "Claude Code not found".to_string()),
             },
             claude,
@@ -139,8 +142,7 @@ impl Engine {
         Ok((Arc::new(Engine { tx: Mutex::new(tx), places, thread: Mutex::new(Some(thread)) }), out))
     }
 
-    /// Stops every agent and waits until tickets are saved.
-    pub fn quit(&self) {
+    fn shut_down(&self) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(Msg::Quit);
         }
@@ -163,6 +165,10 @@ impl Backend for Engine {
             Some(place) => git::diff(&place),
             None => Ok(Diff::default()),
         }
+    }
+
+    fn quit(&self) {
+        self.shut_down();
     }
 }
 
@@ -233,7 +239,9 @@ impl Worker {
                 quit = matches!(m, Msg::Quit);
                 self.handle(m);
             }
-            self.start_waiting();
+            if self.ws.trust.is_none() {
+                self.start_waiting();
+            }
             self.publish();
             if quit {
                 break;
@@ -347,18 +355,26 @@ impl Worker {
 
     fn command(&mut self, command: Command) {
         let about = match &command {
-            Command::New { .. } => None,
+            Command::New { .. } | Command::Trust(_) => None,
             Command::Build(id, _) | Command::Say(id, _) | Command::SetLines(id, _) | Command::Comment(id, _) => Some(id),
-            Command::Check(id) | Command::Stop(id) | Command::SendBack(id) | Command::Merge(id) | Command::Discard(id) => Some(id),
+            Command::Check(id) | Command::Stop(id) | Command::SendBack(id) | Command::Merge(id, _) | Command::Discard(id) => Some(id),
             Command::Answer { ticket, .. } | Command::Looked { ticket, .. } => Some(ticket),
         };
         if about.is_some_and(|id| !self.command_allowed(id)) {
             return;
         }
+        // Until the person trusts the repo, nothing starts. What exists can still be stopped or removed.
+        if self.ws.trust.is_some() && !matches!(command, Command::Trust(_) | Command::Stop(_) | Command::Discard(_)) {
+            return;
+        }
         match command {
+            Command::Trust(seen) => self.trust(seen),
             Command::New { request, done_when, shape } => self.new_ticket(request, done_when, shape),
             Command::Build(id, seen) => {
                 self.set_lines(&id, seen);
+                if let Some(t) = self.ticket(&id) {
+                    t.approved = true;
+                }
                 self.build(&id);
             }
             Command::Say(id, text) => self.say(&id, &text, true),
@@ -378,7 +394,7 @@ impl Worker {
                 }
             }
             Command::SendBack(id) => self.send_back(&id),
-            Command::Merge(id) => self.merge(&id),
+            Command::Merge(id, seen) => self.merge(&id, seen),
             Command::Discard(id) => self.discard(&id),
         }
     }
@@ -428,6 +444,8 @@ impl Worker {
             title,
             request: request.clone(),
             state: State::Shaping,
+            // Without shaping, every line came from the person or the trusted setup.
+            approved: !shape,
             status: "Starting".into(),
             done_when,
             transcript: vec![Entry::You(request.clone())],
@@ -603,7 +621,7 @@ impl Worker {
         if from_person {
             t.transcript.push(Entry::You(text.to_string()));
         }
-        let shaping = t.state == State::Shaping;
+        let shaping = !t.approved;
         if from_person {
             self.live(id).rounds = 0;
         }
@@ -879,7 +897,10 @@ impl Worker {
         // Everything else the call would do is shown too, and "always" means exactly this call.
         let mut rest = input.clone();
         if let Some(rest) = rest.as_object_mut() {
-            rest.remove("description");
+            // Free text about a shell command. For any other tool it may be part of what happens.
+            if tool == "Bash" {
+                rest.remove("description");
+            }
         }
         let rule = format!("{id}\u{0}{tool}\u{0}{rest}");
         if let (Some(rest), Some(main)) = (rest.as_object_mut(), main) {
@@ -965,6 +986,9 @@ impl Worker {
 
     /// Runs every command line. `merge` continues with the merge when they pass.
     fn check(&mut self, id: &str, merge: bool) {
+        if !self.peek(id).is_some_and(|t| t.approved) {
+            return;
+        }
         let Some(place) = self.peek(id).and_then(|t| t.place.clone()) else { return };
         let repo = self.repo.clone();
         let Some(t) = self.ticket(id) else { return };
@@ -1074,7 +1098,28 @@ impl Worker {
 
     // ---- merging ----
 
-    fn merge(&mut self, id: &str) {
+    fn trust(&mut self, seen: Vec<String>) {
+        // Read again: the file may have changed since the question appeared.
+        let setup = match Setup::load(&self.repo) {
+            Ok(setup) => setup,
+            Err(e) => {
+                self.ws.problem = Some(format!("Can't read setup.json: {e:#}"));
+                return;
+            }
+        };
+        if seen == setup.commands()
+            && let Err(e) = std::fs::write(self.config.data.join(TRUSTED), json!(seen).to_string())
+        {
+            self.ws.problem = Some(format!("Can't save: {e}"));
+            return;
+        }
+        self.ws.trust = untrusted(&self.config.data, &setup);
+        if self.ws.trust.is_none() {
+            self.setup = setup;
+        }
+    }
+
+    fn merge(&mut self, id: &str, seen: Option<String>) {
         let Some(t) = self.peek(id) else { return };
         if t.state == State::Merged || self.busy(id) {
             return;
@@ -1087,7 +1132,14 @@ impl Worker {
         self.live(id).job = run;
         let (tx, repo, ticket) = (self.tx.clone(), self.repo.clone(), id.to_string());
         thread::spawn(move || {
-            let result = git::update(&repo, &place).and_then(|u| Ok((u, git::tree(&place.path)?)));
+            // What was read on screen, or nothing. Anything that changed since must be looked at again.
+            let unchanged = match seen {
+                None => Ok(()),
+                Some(seen) => git::tree(&place.path).and_then(|now| {
+                    if now == seen { Ok(()) } else { Err(anyhow!("It changed since you looked")) }
+                }),
+            };
+            let result = unchanged.and_then(|()| git::update(&repo, &place)).and_then(|u| Ok((u, git::tree(&place.path)?)));
             let _ = tx.send(Msg::ReadyToMerge { ticket, run, result });
         });
     }
@@ -1144,8 +1196,14 @@ impl Worker {
                 }
                 self.live.remove(id);
                 // The merge may have changed how copies are prepared.
-                if let Ok(setup) = Setup::load(&self.repo) {
-                    self.setup = setup;
+                match Setup::load(&self.repo) {
+                    Ok(setup) => {
+                        self.ws.trust = untrusted(&self.config.data, &setup);
+                        if self.ws.trust.is_none() {
+                            self.setup = setup;
+                        }
+                    }
+                    Err(e) => self.ws.problem = Some(format!("Can't read setup.json: {e:#}")),
                 }
             }
             Ok(MergeResult::Changed) => {
@@ -1183,6 +1241,16 @@ fn proven_for(t: &Ticket, tree: &str) -> bool {
             .iter()
             .filter(|l| matches!(l.check, Check::Command(_)))
             .all(|l| matches!(&l.result, Outcome::Passed { tree: t, .. } if t == tree))
+}
+
+const TRUSTED: &str = "trusted.json";
+
+/// The setup's commands, unless there are none or the person already trusted exactly these.
+fn untrusted(data: &Path, setup: &Setup) -> Option<Vec<String>> {
+    let commands = setup.commands();
+    let trusted: Option<Vec<String>> =
+        std::fs::read(data.join(TRUSTED)).ok().and_then(|t| serde_json::from_slice(&t).ok());
+    (!commands.is_empty() && trusted.as_ref() != Some(&commands)).then_some(commands)
 }
 
 const ONCE: &str = "Once";

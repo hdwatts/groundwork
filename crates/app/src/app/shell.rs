@@ -33,12 +33,12 @@ impl Render for Shell {
             .text_color(c(INK))
             .on_action(cx.listener(|this, _: &NewTicket, window, cx| this.open_new(window, cx)))
             .on_action(cx.listener(|this, _: &NextTicket, window, cx| {
-                if this.sheet.is_none() {
+                if !this.covered() {
                     this.next(window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &OpenNext, window, cx| {
-                if this.sheet.is_none() && this.open.is_none() {
+                if !this.covered() && this.open.is_none() {
                     this.next(window, cx)
                 }
             }))
@@ -73,6 +73,7 @@ impl Render for Shell {
             )
             .child(self.status_bar(cx))
             .children(self.sheet_layer(window, cx))
+            .children(self.trust_layer(cx))
     }
 }
 

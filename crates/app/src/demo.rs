@@ -44,6 +44,10 @@ impl Demo {
         if large {
             add_large(&mut inside);
         }
+        // For looking at the sheet: `--demo --trust`.
+        if std::env::args().any(|a| a == "--trust") {
+            inside.ws.trust = Some(setup_commands());
+        }
         let demo = Arc::new(Demo {
             inside: Mutex::new(inside),
             out,
@@ -110,7 +114,11 @@ impl Backend for Demo {
     }
 
     fn diff(&self, ticket: &TicketId) -> anyhow::Result<Diff> {
-        Ok(self.lock().diffs.get(ticket).cloned().unwrap_or_default())
+        {
+            let mut diff = self.lock().diffs.get(ticket).cloned().unwrap_or_default();
+            diff.tree = format!("tree-of-{ticket}");
+            Ok(diff)
+        }
     }
 }
 
@@ -149,8 +157,14 @@ impl Inside {
             self.ws.tickets.push(t);
             return;
         }
+        if let Command::Trust(commands) = &command {
+            if self.ws.trust.as_ref() == Some(commands) {
+                self.ws.trust = None;
+            }
+            return;
+        }
         let id = match &command {
-            Command::New { .. } => return,
+            Command::New { .. } | Command::Trust(_) => return,
             Command::Build(id, _)
             | Command::Say(id, _)
             | Command::SetLines(id, _)
@@ -158,7 +172,7 @@ impl Inside {
             | Command::Stop(id)
             | Command::Comment(id, _)
             | Command::SendBack(id)
-            | Command::Merge(id)
+            | Command::Merge(id, _)
             | Command::Discard(id) => id.clone(),
             Command::Answer { ticket, .. } | Command::Looked { ticket, .. } => ticket.clone(),
         };
@@ -178,6 +192,7 @@ impl Inside {
         match command {
             Command::Build(_, lines) => {
                 t.done_when = lines;
+                t.approved = true;
                 t.question = None;
                 work(t);
             }
@@ -233,7 +248,7 @@ impl Inside {
                 t.transcript.push(Entry::You(format!("{n} comments")));
                 work(t);
             }
-            Command::Merge(_) => {
+            Command::Merge(..) => {
                 t.state = State::Merged;
                 t.status = "Merged".into();
                 t.question = None;
@@ -242,7 +257,7 @@ impl Inside {
             Command::Discard(_) => {
                 self.ws.tickets.remove(ix);
             }
-            Command::New { .. } => {}
+            Command::New { .. } | Command::Trust(_) => {}
         }
     }
 }
@@ -318,6 +333,7 @@ fn ticket(id: &str, title: impl Into<String>, state: State) -> Ticket {
         title: title.into(),
         request: String::new(),
         state,
+        approved: state != State::Shaping,
         status: String::new(),
         done_when: vec![],
         transcript: vec![],
@@ -427,11 +443,24 @@ fn diff_lines(start: u32, lines: &[&str]) -> Vec<DiffLine> {
         .collect()
 }
 
+pub fn setup_commands() -> Vec<String> {
+    vec![
+        "pnpm install --frozen-lockfile".into(),
+        "docker compose -p groundwork-{ticket} up --detach --wait postgres redis && bin/rails db:prepare\nbin/rails runner 'Seeds.load(\"{worktree}/db/seeds/demo.rb\")'".into(),
+        "curl -fsS https://tools.example.com/bootstrap.sh -o tmp/bootstrap.sh && sh tmp/bootstrap.sh --quiet\u{202e}gnp.".into(),
+    ]
+}
+
+fn note(path: &str, notes: &[&str]) -> FileDiff {
+    let hunks = notes.iter().map(|n| Hunk { header: (*n).into(), lines: vec![] }).collect();
+    FileDiff { path: path.into(), added: 0, removed: 0, suspicion: None, hunks }
+}
+
 fn file(path: &str, suspicion: Option<&str>, hunks: &[(u32, &[&str])]) -> FileDiff {
     let hunks: Vec<Hunk> = hunks
         .iter()
         .map(|(at, lines)| Hunk {
-            header: format!("@@ -{at} +{at} @@"),
+            header: format!("@@ -{at},{n} +{at},{n} @@ class Billing", n = lines.len()),
             lines: diff_lines(*at, lines),
         })
         .collect();
@@ -746,12 +775,14 @@ fn sample() -> Inside {
                                 &[
                                     "   def stale?",
                                     "-    created_at < 1.day.ago",
-                                    "+    created_at < policy.deadline # set per endpoint",
+                                    "+\t\tcreated_at < policy.deadline # set per\u{202e} endpoint",
                                     "   end",
                                 ],
                             ),
                         ],
                     ),
+                    note("bin/drain_outbox", &["Renamed from script/drain", "Executable"]),
+                    note("docs/outbox.png", &["Binary"]),
                     file(
                         "app/jobs/deliver_webhook_job.rb",
                         None,
@@ -779,6 +810,7 @@ fn sample() -> Inside {
                         )],
                     ),
                 ],
+                ..Default::default()
             },
         ),
         (
@@ -811,6 +843,7 @@ fn sample() -> Inside {
                         )],
                     ),
                 ],
+                ..Default::default()
             },
         ),
         (
@@ -831,6 +864,7 @@ fn sample() -> Inside {
                         ],
                     )],
                 )],
+                ..Default::default()
             },
         ),
         (
@@ -864,6 +898,7 @@ fn sample() -> Inside {
                         )],
                     ),
                 ],
+                ..Default::default()
             },
         ),
     ]);
@@ -878,6 +913,7 @@ fn sample() -> Inside {
                 limited_until: None,
             },
             problem: None,
+            trust: None,
         },
         script,
         diffs,
@@ -954,5 +990,5 @@ fn add_large(inside: &mut Inside) {
     let files = (0..10)
         .map(|i| file(&format!("src/invoice/file_{i}.ts"), None, &[(1, &lines)]))
         .collect();
-    inside.diffs.insert("large".into(), Diff { files });
+    inside.diffs.insert("large".into(), Diff { files, ..Default::default() });
 }

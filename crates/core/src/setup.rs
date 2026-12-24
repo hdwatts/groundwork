@@ -68,6 +68,12 @@ pub fn fill(text: &str, repo: &Path, worktree: &Path, ticket: &str) -> String {
 }
 
 impl Setup {
+    /// Everything in the file that runs, or changes what runs, as shown when asking for trust.
+    pub fn commands(&self) -> Vec<String> {
+        let env = self.env.iter().map(|(k, v)| format!("{k}={v}"));
+        env.chain(self.run.iter().cloned()).chain(self.checks.iter().cloned()).chain(self.app.iter().cloned()).collect()
+    }
+
     pub fn load(repo: &Path) -> Result<Setup> {
         let path = repo.join(".groundwork/setup.json");
         let text = match fs::read(&path) {

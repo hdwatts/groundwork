@@ -97,6 +97,7 @@ mod tests {
             title: "Título".into(),
             request: "do it".into(),
             state: State::Ready,
+            approved: true,
             status: String::new(),
             done_when: vec![],
             transcript: vec![],

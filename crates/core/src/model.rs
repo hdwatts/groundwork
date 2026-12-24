@@ -18,6 +18,9 @@ pub struct Workspace {
     pub usage: Usage,
     /// Set when `claude` cannot be used, for example "Signed out".
     pub problem: Option<String>,
+    /// Commands this repo's setup would run. Nothing starts until the person trusts them.
+    #[serde(default)]
+    pub trust: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -27,6 +30,9 @@ pub struct Ticket {
     /// What the person typed, unedited.
     pub request: String,
     pub state: State,
+    /// The person pressed Build. Until then the lines may hold commands an agent proposed.
+    #[serde(default)]
+    pub approved: bool,
     /// One short line for the card, such as "Editing round.ts".
     pub status: String,
     pub done_when: Vec<Line>,
@@ -152,6 +158,9 @@ pub struct Comment {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diff {
     pub files: Vec<FileDiff>,
+    /// The exact version shown. Merge takes it, so what is merged is what was read.
+    #[serde(default)]
+    pub tree: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,7 +218,10 @@ pub enum Command {
     Comment(TicketId, Comment),
     /// Send the collected comments to the agent.
     SendBack(TicketId),
-    Merge(TicketId),
+    /// With the tree of the diff on screen, or nothing when merged without looking.
+    Merge(TicketId, Option<String>),
+    /// Allow this repo's setup commands, exactly as shown in `Workspace::trust`.
+    Trust(Vec<String>),
     Discard(TicketId),
 }
 

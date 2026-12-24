@@ -86,6 +86,9 @@ pub fn exact(text: &str) -> String {
             | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
         if ch == '\n' {
             out.push(ch);
+        } else if ch == '\t' {
+            // Drawn as wide as an editor would.
+            out.push_str("    ");
         } else if ch.is_control() || sly {
             out.extend(ch.escape_unicode());
         } else {
@@ -268,7 +271,7 @@ pub fn snippet(diff: &[DiffLine], most: usize, cx: &App) -> Div {
                 .child(div().w(px(16.)).flex_none().child(sign))
                 .child(
                     div().flex_1().min_w_0().child(
-                        StyledText::new(l.text.clone()).with_highlights(code::colour(&l.text)),
+                        code::line(&l.text),
                     ),
                 )
         }))
@@ -370,7 +373,7 @@ pub fn entry(id: &str, ix: usize, e: &Entry, cx: &App) -> AnyElement {
                         } else {
                             INK
                         }))
-                        .child(title.clone()),
+                        .child(exact(title)),
                 )
                 .when(!detail.is_empty(), |d| {
                     d.child(
@@ -380,7 +383,7 @@ pub fn entry(id: &str, ix: usize, e: &Entry, cx: &App) -> AnyElement {
                             .line_height(px(19.))
                             .text_color(c(DIM))
                             .line_clamp(6)
-                            .child(detail.clone()),
+                            .child(exact(detail)),
                     )
                 })
                 .when(!diff.is_empty(), |d| d.child(snippet(diff, 40, cx))),
@@ -445,7 +448,7 @@ pub fn tail(t: &Ticket, cx: &App) -> Div {
                             } else {
                                 INK
                             }))
-                            .child(title.clone()),
+                            .child(exact(title)),
                     )
                     .when(!diff.is_empty(), |d| {
                         d.child(snippet(diff, 4, cx).my(px(3.)))

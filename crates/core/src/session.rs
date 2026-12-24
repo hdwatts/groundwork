@@ -81,7 +81,7 @@ const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 
 unsafe extern "C" {
-    fn kill(pid: i32, signal: i32) -> i32;
+    safe fn kill(pid: i32, signal: i32) -> i32;
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -94,8 +94,7 @@ impl Process {
         let mut child = lock(&self.child);
         if let Ok(None) = child.try_wait() {
             let pid = child.id() as i32;
-            // SAFETY: plain system call without pointers.
-            unsafe { kill(if group { -pid } else { pid }, signal) };
+            kill(if group { -pid } else { pid }, signal);
         }
     }
 }
@@ -549,14 +548,30 @@ pub fn find_claude() -> Option<PathBuf> {
     })
 }
 
+/// The mode the person's terminal would start in.
 pub fn person_mode() -> String {
     let folder = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| Some(home()?.join(".claude")));
-    folder.and_then(|f| mode_in(&f.join("settings.json"))).unwrap_or_else(|| "auto".into())
+    folder.map_or_else(|| ASKS.into(), |f| mode_in(&f.join("settings.json")))
 }
 
-fn mode_in(settings: &Path) -> Option<String> {
-    let settings: Value = serde_json::from_slice(&std::fs::read(settings).ok()?).ok()?;
-    settings["permissions"]["defaultMode"].as_str().filter(|m| !m.is_empty()).map(String::from)
+const ASKS: &str = "manual";
+
+/// Without a setting a terminal starts in `auto`. A file that can't be read may hold a stricter
+/// choice, so then Claude Code asks about everything.
+fn mode_in(settings: &Path) -> String {
+    let text = match std::fs::read(settings) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return "auto".into(),
+        Err(_) => return ASKS.into(),
+    };
+    match serde_json::from_slice::<Value>(&text) {
+        Err(_) => ASKS.into(),
+        Ok(v) => match &v["permissions"]["defaultMode"] {
+            Value::Null => "auto".into(),
+            Value::String(mode) if !mode.is_empty() => mode.clone(),
+            _ => ASKS.into(),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -662,10 +677,10 @@ mod tests {
     fn mode_comes_from_settings() {
         let file = std::env::temp_dir().join(format!("gw-mode-{}.json", std::process::id()));
         std::fs::write(&file, r#"{"permissions": {"defaultMode": "plan"}}"#).unwrap();
-        assert_eq!(mode_in(&file).as_deref(), Some("plan"));
+        assert_eq!(mode_in(&file), "plan");
         std::fs::write(&file, "{ broken").unwrap();
-        assert_eq!(mode_in(&file), None);
+        assert_eq!(mode_in(&file), ASKS, "an unreadable setting is not the freest one");
         std::fs::remove_file(&file).unwrap();
-        assert_eq!(mode_in(&file), None);
+        assert_eq!(mode_in(&file), "auto");
     }
 }

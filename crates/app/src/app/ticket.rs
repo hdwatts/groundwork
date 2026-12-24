@@ -12,11 +12,6 @@ use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use std::time::{Duration, Instant};
-
-/// How long lines must have been on screen before Build accepts them, so a line
-/// that arrives under a moving finger is not approved.
-const SETTLE: Duration = Duration::from_millis(700);
 
 /// The lines of Done when as they were last drawn. Build sends these and no others:
 /// pressing it is the person's approval to run their commands.
@@ -32,7 +27,12 @@ pub fn can_build(t: &Ticket) -> bool {
     matches!(t.state, State::Shaping | State::Stopped)
 }
 
-fn same_lines(a: &[Line], b: &[Line]) -> bool {
+/// Running checks read the lines, so they stay as they are until then.
+pub fn can_edit(t: &Ticket) -> bool {
+    !matches!(t.state, State::Checking | State::Merged)
+}
+
+pub fn same_lines(a: &[Line], b: &[Line]) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b)
@@ -49,7 +49,6 @@ impl Log {
             width: px(0.),
             entries: t.transcript.len(),
             question: asked(t),
-            fresh: None,
         };
         log.list.reset_with_uniform_height(log.rows(), px(ROW));
         log.list.set_follow_mode(FollowMode::Tail);
@@ -71,17 +70,10 @@ impl Log {
         if self.entries == t.transcript.len() && self.question == question {
             return;
         }
-        if question.is_some() && self.question != question {
-            self.fresh = Some(Instant::now());
-        }
         self.entries = t.transcript.len();
         self.question = question;
         self.list.splice(kept..rows, self.rows() - kept);
     }
-}
-
-fn asked(t: &Ticket) -> Option<(String, String)> {
-    t.question.as_ref().map(|q| (q.id.clone(), q.text.clone()))
 }
 
 impl Shell {
@@ -303,29 +295,28 @@ impl Shell {
                 });
                 if same_ticket && can_build(t) {
                     self.inspector.set_offset(Point::default());
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(SETTLE).await;
-                        this.update(cx, |_, cx| cx.notify()).ok();
-                    })
-                    .detach();
+                    redraw_after(SETTLE, cx);
                 }
             }
         }
     }
 
-    fn settled(&self, cx: &App) -> bool {
-        self.shown
-            .as_ref()
-            .is_some_and(|s| cx.background_executor().now().duration_since(s.since) >= SETTLE)
+    fn lines_read(&self, cx: &App) -> bool {
+        self.shown.as_ref().is_some_and(|s| settled(s.since, SETTLE, cx))
+    }
+
+    /// The lines on screen, to edit.
+    pub fn lines_shown(&self, id: &str) -> Option<Vec<Line>> {
+        self.shown.as_ref().filter(|s| s.ticket == id).map(|s| s.lines.clone())
     }
 
     /// Builds with exactly the lines on screen.
     pub fn build(&mut self, cx: &mut Context<Self>) {
         let Some(shown) = &self.shown else { return };
         let visible = self.tab == Tab::Agent
-            && self.sheet.is_none()
+            && !self.covered()
             && self.open.as_ref() == Some(&shown.ticket);
-        if !visible || !self.settled(cx) || !self.current().is_some_and(can_build) {
+        if !visible || !self.lines_read(cx) || !self.current().is_some_and(can_build) {
             return;
         }
         // Lines below the fold are brought into view first, and need another press.
@@ -366,7 +357,9 @@ impl Shell {
                             .flex_none()
                             .justify_between()
                             .pb(px(4.))
-                            .child(heading("Done when"))
+                            .items_center()
+                            .gap(px(8.))
+                            .child(heading("Done when").flex_1())
                             .when(!t.done_when.is_empty(), |d| {
                                 d.child(
                                     div().text_size(px(12.5)).text_color(c(SOFT)).child(format!(
@@ -374,6 +367,16 @@ impl Shell {
                                         t.proven(),
                                         t.done_when.len()
                                     )),
+                                )
+                            })
+                            .when(can_edit(t), |d| {
+                                let id = t.id.clone();
+                                d.child(
+                                    btn("edit-lines", "Edit", Tone::Plain, cx)
+                                        .h(px(24.))
+                                        .px(px(10.))
+                                        .rounded(px(7.))
+                                        .on_click(cx.listener(move |this, _, window, cx| this.edit_lines(&id, window, cx))),
                                 )
                             }),
                     )
@@ -514,9 +517,9 @@ impl Shell {
     fn ticket_buttons(&self, t: &Ticket, cx: &mut Context<Self>) -> impl IntoElement {
         let mut all = v_flex().flex_none().pt(px(14.)).gap(px(8.));
         if can_build(t) {
-            let resume = t.state == State::Stopped;
+            let resume = t.state == State::Stopped && t.approved;
             let ready = t.question.is_none() && (resume || !t.done_when.is_empty());
-            let wait = self.shown.as_ref().is_some_and(|s| s.changed) && !self.settled(cx);
+            let wait = self.shown.as_ref().is_some_and(|s| s.changed) && !self.lines_read(cx);
             all = all.child(
                 usable(
                     btn(
@@ -540,10 +543,11 @@ impl Shell {
         }
         if parts::finished(t) {
             all = all.child(
-                merge_button("merge", t, cx).on_click(sends(Command::Merge(t.id.clone()), cx)),
+                merge_button("merge", t, cx).on_click(sends(Command::Merge(t.id.clone(), None), cx)),
             );
         }
-        if matches!(t.state, State::Ready | State::Stopped)
+        if t.approved
+            && matches!(t.state, State::Ready | State::Stopped)
             && t.done_when
                 .iter()
                 .any(|l| matches!(l.check, Check::Command(_)))

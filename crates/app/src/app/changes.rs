@@ -23,6 +23,8 @@ pub struct Changes {
     rows: Vec<Row>,
     list: ListState,
     width: Pixels,
+    /// When the diff on screen was put there.
+    since: Option<Instant>,
     /// The line being commented on.
     at: Option<(String, u32)>,
     /// The file last picked in the list on the left.
@@ -36,6 +38,8 @@ type Progress = (usize, State, u64);
 enum Row {
     File(usize),
     Why(usize),
+    /// Something no line shows, such as a rename.
+    Note(usize, usize),
     /// Lines left out between two parts of a file.
     Gap(usize, usize),
     Line(usize, usize, usize),
@@ -46,7 +50,7 @@ enum Row {
 impl Row {
     fn file(&self) -> Option<usize> {
         match self {
-            Row::File(f) | Row::Why(f) | Row::Gap(f, _) | Row::Line(f, _, _) => Some(*f),
+            Row::File(f) | Row::Why(f) | Row::Note(f, _) | Row::Gap(f, _) | Row::Line(f, _, _) => Some(*f),
             _ => None,
         }
     }
@@ -67,8 +71,10 @@ fn rows(diff: &Diff, comments: &[Comment], at: Option<&(String, u32)>) -> Vec<Ro
         }
         let mut placed = 0;
         let here: Vec<_> = comments.iter().filter(|c| c.file == file.path).collect();
-        for (h, hunk) in file.hunks.iter().enumerate() {
-            if h > 0 {
+        let notes = |empty: bool| file.hunks.iter().enumerate().filter(move |(_, h)| h.lines.is_empty() == empty);
+        out.extend(notes(true).map(|(h, _)| Row::Note(f, h)));
+        for (part, (h, hunk)) in notes(false).enumerate() {
+            if part > 0 {
                 out.push(Row::Gap(f, h));
             }
             for (l, line) in hunk.lines.iter().enumerate() {
@@ -116,6 +122,7 @@ impl Changes {
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(400.)).with_uniform_item_height(px(ROW)),
             width: px(0.),
+            since: None,
             at: None,
             picked: None,
         }
@@ -190,6 +197,8 @@ impl Shell {
                 if ch.diff.as_ref() != Some(&diff) {
                     // Same rows can hold other text now, so measure again but stay in place.
                     let top = ch.list.logical_scroll_top();
+                    ch.since = Some(cx.background_executor().now());
+                    redraw_after(SETTLE, cx);
                     ch.diff = Some(diff);
                     ch.arrange(&comments);
                     ch.list.reset_with_uniform_height(ch.rows.len(), px(ROW));
@@ -307,7 +316,7 @@ impl Shell {
                     ),
                 )
                 .into_any_element(),
-            Some((Some(Ok(_)), _)) => empty("No changes yet".into()),
+            Some((Some(Ok(_)), _)) => empty("No changes".into()),
             Some((Some(Err(problem)), _)) => empty(problem),
             _ => empty(String::new()),
         };
@@ -372,7 +381,7 @@ impl Shell {
                             .active(c(0x5e9eff38)),
                     )
                     .accessibility_label(file.path.clone())
-                    .tooltip(file.path.clone())
+                    .tooltip(exact(&file.path))
                     .aria_selected(f == current)
                     .w_full()
                     .bg(c(if f == current { 0x5e9eff38 } else { 0 }))
@@ -383,7 +392,7 @@ impl Shell {
                         h_flex()
                             .size_full()
                             .gap(px(8.))
-                            .child(div().flex_1().min_w_0().truncate().child(name))
+                            .child(div().flex_1().min_w_0().truncate().child(exact(&name)))
                             .child(
                                 div()
                                     .text_size(px(12.5))
@@ -491,12 +500,34 @@ impl Shell {
                 .text_color(c(YELLOW))
                 .gap(px(8.))
                 .child(super::icons::icon(super::icons::WARN, 16.))
-                .children(diff.files[f].suspicion.clone())
+                .children(diff.files[f].suspicion.as_deref().map(exact))
                 .into_any_element(),
-            Row::Gap(..) => div()
-                .pl(px(52.))
+            Row::Note(f, h) => {
+                let text = exact(&diff.files[f].hunks[h].header);
+                div()
+                    .id(SharedString::from(format!("note-{f}-{h}")))
+                    .role(Role::Note)
+                    .test_support()
+                    .aria_label(text.clone())
+                    .px(px(16.))
+                    .py(px(8.))
+                    .font_family(".SystemUIFont")
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .font_weight(WEIGHT_MEDIUM)
+                    .child(text)
+                    .into_any_element()
+            }
+            Row::Gap(f, h) => div()
+                .pl(px(72.))
+                .pr(px(16.))
+                .py(px(4.))
+                .bg(c(0xffffff08))
+                .font_family(mono(cx))
+                .text_size(px(12.))
+                .line_height(px(18.))
                 .text_color(c(DIM))
-                .child("⋯")
+                .child(exact(&diff.files[f].hunks[h].header))
                 .into_any_element(),
             Row::Comment(comment) => place(
                 bubble()
@@ -507,7 +538,7 @@ impl Shell {
                     .items_start()
                     .px(px(14.))
                     .py(px(10.))
-                    .child(div().flex_1().min_w_0().child(comment.text.clone()))
+                    .child(div().flex_1().min_w_0().child(exact(&comment.text)))
                     .into_any_element(),
             ),
             Row::Field => {
@@ -557,8 +588,7 @@ impl Shell {
                     .child(div().w(px(20.)).flex_none().child(sign))
                     .child(
                         div().flex_1().min_w_0().pr(px(16.)).child(
-                            StyledText::new(line.text.clone())
-                                .with_highlights(code::colour(&line.text)),
+                            code::line(&line.text),
                         ),
                     );
                 match line.new.filter(|_| line.kind == LineKind::Added) {
@@ -581,6 +611,14 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// The version of the diff on screen, once it was there long enough to be the one read.
+    fn read_tree(&self, cx: &App) -> Option<String> {
+        let ch = self.changes.get(self.open.as_ref()?)?;
+        let Some(Ok(diff)) = &ch.diff else { return None };
+        let read = ch.since.is_some_and(|at| settled(at, SETTLE, cx));
+        (read && !diff.tree.is_empty()).then(|| diff.tree.clone())
     }
 
     fn review_bar(&self, t: &Ticket, cx: &mut Context<Self>) -> impl IntoElement {
@@ -617,8 +655,12 @@ impl Shell {
             })
             .when(parts::finished(t), |d| {
                 d.child(
-                    merge_button("merge-changes", t, cx)
-                        .on_click(sends(Command::Merge(t.id.clone()), cx)),
+                    usable(merge_button("merge-changes", t, cx), self.read_tree(cx).is_some())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let (Some(id), Some(tree)) = (this.open.clone(), this.read_tree(cx)) {
+                                this.send(Command::Merge(id, Some(tree)));
+                            }
+                        })),
                 )
             })
     }
