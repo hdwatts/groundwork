@@ -1,11 +1,1291 @@
 //! Owns the [`Workspace`]. Takes [`Command`]s, publishes snapshots.
+//!
+//! One thread owns all state, so there are no locks around tickets. Everything slow
+//! (git, setup, checks) runs on its own thread and reports back as a [`Msg`].
 
-use crate::model::{Command, Diff, TicketId};
+use crate::bridge::{self, Bridge, Request};
+use crate::checks;
+use crate::git::{self, MergeResult};
+use crate::model::*;
+use crate::session::{self, Event, Session, Spec, Start};
+use crate::setup::Setup;
+use crate::store::Store;
+use anyhow::{Context, Result, anyhow};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// What the interface needs from the engine. Tests and design work use a fake.
 pub trait Backend: Send + Sync {
     /// Never blocks.
     fn send(&self, command: Command);
     /// Runs git. Call it away from the interface thread.
-    fn diff(&self, ticket: &TicketId) -> anyhow::Result<Diff>;
+    fn diff(&self, ticket: &TicketId) -> Result<Diff>;
+}
+
+pub struct Config {
+    pub repo: PathBuf,
+    /// Everything this profile owns: tickets, worktrees, socket.
+    pub data: PathBuf,
+    pub profile: String,
+    /// The program Claude Code calls back into: `groundwork hook` and `groundwork mcp`.
+    pub app: PathBuf,
+    pub claude: Option<PathBuf>,
+    pub model: Option<String>,
+}
+
+pub struct Engine {
+    tx: Mutex<Sender<Msg>>,
+    places: Arc<Mutex<HashMap<TicketId, Place>>>,
+    thread: Mutex<Option<thread::JoinHandle<()>>>,
+}
+
+enum Msg {
+    Command(Command),
+    Session { ticket: TicketId, run: u64, event: Event },
+    Bridge(Request, Sender<Value>),
+    Progress(TicketId, String),
+    Prepared(TicketId, Result<Place>),
+    Checked { ticket: TicketId, run: u64, line: usize, outcome: Outcome },
+    ChecksDone { ticket: TicketId, run: u64, merge: bool },
+    ReadyToMerge { ticket: TicketId, result: Result<Vec<String>>, tree: String },
+    Merged(TicketId, Result<MergeResult>),
+    Discarded(TicketId, Result<()>),
+    Quit,
+}
+
+const MAX_ROUNDS: u32 = 3;
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const MAX_OUTPUT_TO_AGENT: usize = 4_000;
+
+impl Engine {
+    /// Starts the engine. The receiver gets a snapshot now and after every change.
+    pub fn start(config: Config) -> Result<(Arc<Engine>, Receiver<Arc<Workspace>>)> {
+        let repo = git::root(&config.repo)?;
+        std::fs::create_dir_all(&config.data)?;
+        let store = Store::open(config.data.clone())?;
+        let setup = Setup::load(&repo)?;
+        let (tx, rx) = channel();
+        let (snapshots, out) = channel();
+        let places = Arc::new(Mutex::new(HashMap::new()));
+
+        let token = random_hex(32)?;
+        let socket = config.data.join("s");
+        let bridge = {
+            let tx = Mutex::new(tx.clone());
+            Bridge::listen(
+                &socket,
+                &token,
+                Arc::new(move |request| {
+                    let (reply, answer) = channel();
+                    let sent = tx.lock().is_ok_and(|tx| tx.send(Msg::Bridge(request, reply)).is_ok());
+                    // The answer may take hours. It fails only when the engine is gone.
+                    if sent { answer.recv().unwrap_or_else(|_| gone()) } else { gone() }
+                }),
+            )?
+        };
+
+        let mut tickets = store.load()?;
+        for t in &mut tickets {
+            t.question = None;
+            if matches!(t.state, State::Working | State::Checking) {
+                t.state = State::Stopped;
+                t.status = "Interrupted".into();
+            }
+            for line in &mut t.done_when {
+                if line.result == Outcome::Running {
+                    line.result = Outcome::NotRun;
+                }
+            }
+        }
+        tickets.sort_by_key(|t| t.created);
+
+        let claude = config.claude.clone().or_else(session::find_claude);
+        let name = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut worker = Worker {
+            ws: Workspace {
+                repo: repo.clone(),
+                repo_name: name,
+                tickets,
+                usage: Usage::default(),
+                problem: claude.is_none().then(|| "Claude Code not found".to_string()),
+            },
+            claude,
+            config,
+            repo,
+            store,
+            setup,
+            token,
+            socket,
+            tx: tx.clone(),
+            snapshots,
+            places: places.clone(),
+            live: HashMap::new(),
+            queue: VecDeque::new(),
+            always: HashSet::new(),
+            dirty: HashSet::new(),
+            runs: 0,
+        };
+        let thread = thread::Builder::new().name("engine".into()).spawn(move || {
+            let _bridge = bridge;
+            worker.run(rx);
+        })?;
+        Ok((Arc::new(Engine { tx: Mutex::new(tx), places, thread: Mutex::new(Some(thread)) }), out))
+    }
+
+    /// Stops every agent and waits until tickets are saved.
+    pub fn quit(&self) {
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(Msg::Quit);
+        }
+        if let Some(t) = self.thread.lock().ok().and_then(|mut t| t.take()) {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Backend for Engine {
+    fn send(&self, command: Command) {
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(Msg::Command(command));
+        }
+    }
+
+    fn diff(&self, ticket: &TicketId) -> Result<Diff> {
+        let place = self.places.lock().map_err(|_| anyhow!("engine stopped"))?.get(ticket).cloned();
+        match place {
+            Some(place) => git::diff(&place),
+            None => Ok(Diff::default()),
+        }
+    }
+}
+
+/// What exists only while a ticket is active.
+#[derive(Default)]
+struct Live {
+    session: Option<Session>,
+    /// Events from an older run are ignored.
+    run: u64,
+    waiting: VecDeque<Pending>,
+    rounds: u32,
+    checks: Option<Arc<AtomicBool>>,
+    preparing: bool,
+}
+
+struct Pending {
+    question: Question,
+    /// Permission requests that match an "Always here" answer.
+    rule: Option<String>,
+    reply: Sender<Value>,
+}
+
+struct Worker {
+    ws: Workspace,
+    config: Config,
+    claude: Option<PathBuf>,
+    repo: PathBuf,
+    store: Store,
+    setup: Setup,
+    token: String,
+    socket: PathBuf,
+    tx: Sender<Msg>,
+    snapshots: Sender<Arc<Workspace>>,
+    places: Arc<Mutex<HashMap<TicketId, Place>>>,
+    live: HashMap<TicketId, Live>,
+    /// Tickets waiting for a free place, oldest first.
+    queue: VecDeque<TicketId>,
+    always: HashSet<String>,
+    dirty: HashSet<TicketId>,
+    runs: u64,
+}
+
+impl Worker {
+    fn run(&mut self, rx: Receiver<Msg>) {
+        self.publish();
+        loop {
+            let first = match rx.recv_timeout(Duration::from_secs(30)) {
+                Ok(m) => m,
+                Err(RecvTimeoutError::Timeout) => {
+                    if self.ws.usage.limited_until.is_some_and(|t| t <= now()) {
+                        self.ws.usage.limited_until = None;
+                        self.publish();
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            // A streaming agent sends many small events. Draw once for the lot.
+            let mut quit = matches!(first, Msg::Quit);
+            self.handle(first);
+            while !quit && let Ok(m) = rx.try_recv() {
+                quit = matches!(m, Msg::Quit);
+                self.handle(m);
+            }
+            self.start_waiting();
+            self.publish();
+            if quit {
+                break;
+            }
+        }
+        for live in self.live.values_mut() {
+            if let Some(c) = &live.checks {
+                c.store(true, Ordering::Relaxed);
+            }
+            live.session.take();
+        }
+    }
+
+    fn publish(&mut self) {
+        for id in std::mem::take(&mut self.dirty) {
+            let saved = match self.ws.tickets.iter().find(|t| t.id == id) {
+                Some(t) => self.store.save(t),
+                None => self.store.remove(&id),
+            };
+            if let Err(e) = saved {
+                self.ws.problem = Some(format!("Can't save: {e}"));
+            }
+        }
+        if let Ok(mut places) = self.places.lock() {
+            *places = self.ws.tickets.iter().filter_map(|t| Some((t.id.clone(), t.place.clone()?))).collect();
+        }
+        self.ws.usage.tokens = self.ws.tickets.iter().map(|t| t.tokens).sum();
+        let _ = self.snapshots.send(Arc::new(self.ws.clone()));
+    }
+
+    fn ticket(&mut self, id: &str) -> Option<&mut Ticket> {
+        self.dirty.insert(id.to_string());
+        self.ws.tickets.iter_mut().find(|t| t.id == id)
+    }
+
+    fn peek(&self, id: &str) -> Option<&Ticket> {
+        self.ws.tickets.iter().find(|t| t.id == id)
+    }
+
+    fn live(&mut self, id: &str) -> &mut Live {
+        self.live.entry(id.to_string()).or_default()
+    }
+
+    fn set(&mut self, id: &str, state: State, status: &str) {
+        if let Some(t) = self.ticket(id) {
+            t.state = state;
+            t.status = status.to_string();
+        }
+    }
+
+    fn note(&mut self, id: &str, text: impl Into<String>) {
+        if let Some(t) = self.ticket(id) {
+            t.transcript.push(Entry::Note(text.into()));
+        }
+    }
+
+    fn fail(&mut self, id: &str, status: &str, detail: impl std::fmt::Display) {
+        self.set(id, State::Stopped, status);
+        self.note(id, format!("{status}: {detail}"));
+    }
+
+    fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Command(c) => self.command(c),
+            Msg::Session { ticket, run, event } => {
+                if self.live.get(&ticket).is_some_and(|l| l.run == run) {
+                    self.event(&ticket, event);
+                }
+            }
+            Msg::Bridge(request, reply) => self.request(request, reply),
+            Msg::Progress(id, status) => {
+                if let Some(t) = self.ticket(&id)
+                    && t.state == State::Working
+                {
+                    t.status = status;
+                }
+            }
+            Msg::Prepared(id, result) => self.prepared(&id, result),
+            Msg::Checked { ticket, run, line, outcome } => {
+                if self.live.get(&ticket).is_some_and(|l| l.run == run)
+                    && let Some(l) = self.ticket(&ticket).and_then(|t| t.done_when.get_mut(line))
+                {
+                    l.result = outcome;
+                }
+            }
+            Msg::ChecksDone { ticket, run, merge } => {
+                if self.live.get(&ticket).is_some_and(|l| l.run == run) {
+                    self.checks_done(&ticket, merge);
+                }
+            }
+            Msg::ReadyToMerge { ticket, result, tree } => self.ready_to_merge(&ticket, result, tree),
+            Msg::Merged(id, result) => self.merged(&id, result),
+            Msg::Discarded(id, result) => {
+                if let Err(e) = result {
+                    self.fail(&id, "Can't discard", e);
+                } else {
+                    self.ws.tickets.retain(|t| t.id != id);
+                    self.live.remove(&id);
+                    self.dirty.insert(id);
+                }
+            }
+            Msg::Quit => {}
+        }
+    }
+
+    // ---- what the person does ----
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::New { request, done_when, shape } => self.new_ticket(request, done_when, shape),
+            Command::Build(id) => self.build(&id),
+            Command::Say(id, text) => self.say(&id, &text, true),
+            Command::Answer { ticket, question, choice } => self.answer(&ticket, &question, choice),
+            Command::SetLines(id, lines) => {
+                if let Some(t) = self.ticket(&id) {
+                    let old = std::mem::take(&mut t.done_when);
+                    t.done_when = lines
+                        .into_iter()
+                        .map(|l| {
+                            let same = old.iter().find(|o| o.text == l.text && o.check == l.check);
+                            Line { result: same.map_or(Outcome::NotRun, |o| o.result.clone()), ..l }
+                        })
+                        .collect();
+                }
+            }
+            Command::Looked { ticket, line, ok } => self.looked(&ticket, line, ok),
+            Command::Check(id) => {
+                if self.peek(&id).is_some_and(|t| t.place.is_some()) && !self.busy(&id) {
+                    self.live(&id).rounds = 0;
+                    self.check(&id, false);
+                }
+            }
+            Command::Stop(id) => self.stop(&id),
+            Command::Comment(id, comment) => {
+                if let Some(t) = self.ticket(&id) {
+                    t.comments.push(comment);
+                }
+            }
+            Command::SendBack(id) => self.send_back(&id),
+            Command::Merge(id) => self.merge(&id),
+            Command::Discard(id) => self.discard(&id),
+        }
+    }
+
+    fn new_ticket(&mut self, request: String, mut done_when: Vec<Line>, shape: bool) {
+        let request = request.trim().to_string();
+        if request.is_empty() {
+            return;
+        }
+        done_when.retain(|l| !l.text.trim().is_empty());
+        // Only the engine sets a result, wherever a line comes from.
+        done_when.iter_mut().for_each(|l| l.result = Outcome::NotRun);
+        for command in &self.setup.checks {
+            let check = Check::Command(command.clone());
+            if !done_when.iter().any(|l| l.check == check) {
+                done_when.push(Line { text: command.clone(), check, result: Outcome::NotRun });
+            }
+        }
+        let title = title(&request);
+        let id = unique(&slug(&title), |id| self.ws.tickets.iter().any(|t| t.id == id));
+        self.ws.tickets.push(Ticket {
+            id: id.clone(),
+            title,
+            request: request.clone(),
+            state: State::Shaping,
+            status: "Starting".into(),
+            done_when,
+            transcript: vec![Entry::You(request.clone())],
+            question: None,
+            by_claude: vec![],
+            comments: vec![],
+            place: None,
+            session: None,
+            created: now(),
+            tokens: 0,
+        });
+        self.dirty.insert(id.clone());
+        if shape {
+            self.start_session(&id, true, &shaping_message(&request));
+        } else {
+            self.build(&id);
+        }
+    }
+
+    /// Starts building, or waits for a free place.
+    fn build(&mut self, id: &str) {
+        if self.busy(id) || self.queue.iter().any(|q| q == id) {
+            return;
+        }
+        // The builder starts fresh from the agreed ticket, not from the exploring session.
+        self.end_session(id);
+        self.set(id, State::Working, "Waiting for a place");
+        self.queue.push_back(id.to_string());
+    }
+
+    fn start_waiting(&mut self) {
+        while let Some(id) = self.queue.front().cloned() {
+            let running = self
+                .ws
+                .tickets
+                .iter()
+                .filter(|t| matches!(t.state, State::Working | State::Checking) && !self.queue.contains(&t.id))
+                .count();
+            if running >= self.setup.at_once.max(1) {
+                return;
+            }
+            self.queue.pop_front();
+            self.prepare(&id);
+        }
+    }
+
+    fn prepare(&mut self, id: &str) {
+        if let Some(place) = self.peek(id).and_then(|t| t.place.clone()) {
+            self.prepared(id, Ok(place));
+            return;
+        }
+        self.set(id, State::Working, "Preparing a copy");
+        self.live(id).preparing = true;
+        let (tx, repo, setup, id) = (self.tx.clone(), self.repo.clone(), self.setup.clone(), id.to_string());
+        let path = self.config.data.join("worktrees").join(&id);
+        let branch = format!("gw/{}/{id}", self.config.profile);
+        thread::spawn(move || {
+            let result = (|| {
+                let place = git::add_worktree(&repo, &path, &branch)?;
+                let progress = |s: &str| {
+                    let _ = tx.send(Msg::Progress(id.clone(), s.to_string()));
+                };
+                if let Err(e) = setup.prepare(&repo, &path, &id, &progress) {
+                    // A half-prepared copy would confuse the next attempt.
+                    let _ = git::remove_worktree(&repo, &place, true);
+                    return Err(e);
+                }
+                Ok(place)
+            })();
+            let _ = tx.send(Msg::Prepared(id, result));
+        });
+    }
+
+    fn prepared(&mut self, id: &str, result: Result<Place>) {
+        self.live(id).preparing = false;
+        match result {
+            Err(e) => self.fail(id, "Setup failed", format!("{e:#}")),
+            Ok(place) => {
+                let Some(t) = self.ticket(id) else {
+                    // Discarded while preparing.
+                    let _ = git::remove_worktree(&self.repo, &place, true);
+                    return;
+                };
+                t.place = Some(place);
+                if t.state != State::Working {
+                    return;
+                }
+                let message = build_message(t);
+                self.start_session(id, false, &message);
+            }
+        }
+    }
+
+    fn start_session(&mut self, id: &str, read_only: bool, message: &str) {
+        let Some(claude) = self.claude.clone() else {
+            self.fail(id, "Claude Code not found", "Install it, then try again");
+            return;
+        };
+        let Some(t) = self.peek(id) else { return };
+        let cwd = match (&t.place, read_only) {
+            (Some(p), _) => p.path.clone(),
+            (None, true) => self.repo.clone(),
+            (None, false) => return self.fail(id, "No working copy", "Discard this ticket and start again"),
+        };
+        let (start, session_id) = match &t.session {
+            Some(s) => (Start::Resume(s.clone()), s.clone()),
+            None => match uuid() {
+                Ok(u) => (Start::New(u.clone()), u),
+                Err(e) => return self.fail(id, "Can't start", e),
+            },
+        };
+        let env = if read_only { vec![] } else { self.setup.env(&self.repo, &cwd, id) };
+        self.runs += 1;
+        let run = self.runs;
+        let (events, from_session) = channel();
+        let spec = Spec {
+            claude,
+            cwd,
+            env,
+            start,
+            mode: if read_only { "dontAsk".into() } else { session::person_mode() },
+            read_only,
+            model: self.config.model.clone(),
+            system: SYSTEM.into(),
+            settings: bridge::settings(&self.config.app, &self.socket, &self.token, id),
+            mcp: bridge::mcp(&self.config.app, &self.socket, &self.token, id),
+        };
+        match Session::start(spec, events) {
+            Err(e) => self.fail(id, "Can't start Claude Code", format!("{e:#}")),
+            Ok(session) => {
+                if let Err(e) = session.say(message) {
+                    return self.fail(id, "Can't reach Claude Code", format!("{e:#}"));
+                }
+                let live = self.live(id);
+                live.session = Some(session);
+                live.run = run;
+                if let Some(t) = self.ticket(id) {
+                    t.session = Some(session_id);
+                    t.state = if read_only { State::Shaping } else { State::Working };
+                    t.status = "Starting".into();
+                }
+                let (tx, ticket) = (self.tx.clone(), id.to_string());
+                thread::spawn(move || {
+                    for event in from_session {
+                        if tx.send(Msg::Session { ticket: ticket.clone(), run, event }).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    /// Sends a message, starting the session again if it has ended.
+    fn say(&mut self, id: &str, text: &str, from_person: bool) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        let Some(t) = self.ticket(id) else { return };
+        if t.state == State::Merged {
+            return;
+        }
+        if from_person {
+            t.transcript.push(Entry::You(text.to_string()));
+        }
+        let shaping = t.state == State::Shaping;
+        if from_person {
+            self.live(id).rounds = 0;
+        }
+        self.cancel_checks(id);
+        if !shaping && let Some(t) = self.ticket(id) {
+            // The agent is about to change things, so nothing that was proven still is.
+            t.done_when.iter_mut().for_each(|l| l.result = Outcome::NotRun);
+        }
+        let sent = self.live.get(id).and_then(|l| l.session.as_ref()).is_some_and(|s| s.say(text).is_ok());
+        if sent {
+            self.set(id, if shaping { State::Shaping } else { State::Working }, "Thinking");
+        } else if self.peek(id).is_some_and(|t| t.place.is_none()) && !shaping {
+            // Never got as far as a working copy. The message is in the transcript, which the build includes.
+            self.build(id);
+        } else {
+            self.start_session(id, shaping, text);
+        }
+    }
+
+    fn answer(&mut self, id: &str, question: &str, choice: usize) {
+        let live = self.live(id);
+        let Some(at) = live.waiting.iter().position(|p| p.question.id == question) else { return };
+        if live.waiting[at].question.options.get(choice).is_none() {
+            return;
+        }
+        let Some(p) = live.waiting.remove(at) else { return };
+        let label = p.question.options[choice].label.clone();
+        let reply = match p.question.kind {
+            QuestionKind::Decision => json!({ "label": label }),
+            QuestionKind::Permission => {
+                if label == ALWAYS
+                    && let Some(rule) = p.rule
+                {
+                    self.always.insert(rule);
+                }
+                permission(label != NO)
+            }
+        };
+        let _ = p.reply.send(reply);
+        if let Some(t) = self.ticket(id) {
+            t.transcript.push(Entry::You(match p.question.kind {
+                QuestionKind::Decision => format!("{} {label}", p.question.text),
+                QuestionKind::Permission => format!("{label}: {}", p.question.text),
+            }));
+        }
+        self.show_next_question(id);
+    }
+
+    fn show_next_question(&mut self, id: &str) {
+        let next = self.live(id).waiting.front().map(|p| p.question.clone());
+        if let Some(t) = self.ticket(id) {
+            if next.is_none() && t.question.is_some() {
+                t.status = "Thinking".into();
+            }
+            if let Some(q) = &next {
+                t.status = if q.kind == QuestionKind::Permission { "Allow?" } else { "A question" }.into();
+            }
+            t.question = next;
+        }
+    }
+
+    fn looked(&mut self, id: &str, line: usize, ok: bool) {
+        let Some(place) = self.peek(id).and_then(|t| t.place.clone()) else { return };
+        let tree = git::tree(&place.path).unwrap_or_default();
+        let Some(t) = self.ticket(id) else { return };
+        let Some(l) = t.done_when.get_mut(line).filter(|l| l.check == Check::Look) else { return };
+        l.result = if ok {
+            Outcome::Passed { at: now(), tree, output: "You said yes".into() }
+        } else {
+            Outcome::Failed { at: now(), tree, output: "You said no".into() }
+        };
+        self.settle(id);
+    }
+
+    fn stop(&mut self, id: &str) {
+        self.queue.retain(|q| q != id);
+        self.cancel_checks(id);
+        self.drop_questions(id);
+        self.end_session(id);
+        if self.peek(id).is_some_and(|t| !matches!(t.state, State::Merged | State::Ready)) {
+            self.set(id, State::Stopped, "Stopped");
+        }
+    }
+
+    fn send_back(&mut self, id: &str) {
+        let Some(t) = self.ticket(id) else { return };
+        let comments = std::mem::take(&mut t.comments);
+        if comments.is_empty() {
+            return;
+        }
+        let list: Vec<String> = comments.iter().map(|c| format!("- {}:{}: {}", c.file, c.line, c.text)).collect();
+        self.say(id, &format!("Comments on your changes:\n{}", list.join("\n")), true);
+    }
+
+    // ---- what the agent does ----
+
+    fn event(&mut self, id: &str, event: Event) {
+        match event {
+            Event::Started { .. } => {
+                self.ws.problem = None;
+                self.set_status(id, "Thinking");
+            }
+            Event::Text(text) => {
+                if let Some(t) = self.ticket(id) {
+                    t.transcript.push(Entry::Claude(text));
+                    t.status = "Thinking".into();
+                }
+            }
+            Event::Tool { id: tool, title, detail, diff } => {
+                if let Some(t) = self.ticket(id) {
+                    t.status = title.clone();
+                    t.transcript.push(Entry::Tool { id: tool, title, detail, state: ToolState::Running, diff });
+                }
+            }
+            Event::ToolDone { id: tool, ok, output } => {
+                if let Some(t) = self.ticket(id) {
+                    let found = t.transcript.iter_mut().rev().find_map(|e| match e {
+                        Entry::Tool { id, state, detail, .. } if *id == tool => Some((state, detail)),
+                        _ => None,
+                    });
+                    if let Some((state, detail)) = found {
+                        *state = if ok { ToolState::Done } else { ToolState::Failed };
+                        if !output.is_empty() {
+                            *detail = output;
+                        }
+                    }
+                }
+            }
+            Event::TurnDone { ok, message, tokens } => {
+                if let Some(t) = self.ticket(id) {
+                    t.tokens = t.tokens.max(tokens);
+                }
+                self.drop_questions(id);
+                let shaping = self.peek(id).is_some_and(|t| t.state == State::Shaping);
+                if !ok {
+                    self.end_session(id);
+                    self.fail(id, "Stopped", message);
+                } else if shaping {
+                    self.set_status(id, "Ready to build");
+                } else {
+                    self.check(id, false);
+                }
+            }
+            Event::Limited { until } => {
+                self.ws.usage.limited_until = until.or(Some(now() + 3600));
+                self.drop_questions(id);
+                self.end_session(id);
+                self.set(id, State::Stopped, "Limit reached");
+            }
+            Event::SignedOut => {
+                self.ws.problem = Some("Signed out".into());
+                self.end_session(id);
+                self.set(id, State::Stopped, "Signed out");
+            }
+            Event::Exited { code, stderr } => {
+                self.drop_questions(id);
+                self.live(id).session = None;
+                if self.peek(id).is_some_and(|t| t.state == State::Working || t.state == State::Shaping && t.status != "Ready to build") {
+                    let why = if stderr.trim().is_empty() { format!("exit code {code:?}") } else { tail(&stderr, 600) };
+                    self.fail(id, "Claude Code stopped", why);
+                }
+            }
+        }
+    }
+
+    fn set_status(&mut self, id: &str, status: &str) {
+        if let Some(t) = self.ticket(id) {
+            t.status = status.into();
+        }
+    }
+
+    fn request(&mut self, request: Request, reply: Sender<Value>) {
+        match request {
+            Request::Hook { ticket, payload } => match payload["hook_event_name"].as_str() {
+                Some("PreToolUse") => {
+                    let _ = reply.send(match self.fence(&ticket, &payload) {
+                        Some(reason) => json!({ "hookSpecificOutput": {
+                            "hookEventName": "PreToolUse",
+                            "permissionDecision": "deny",
+                            "permissionDecisionReason": reason,
+                        }}),
+                        None => json!({}),
+                    });
+                }
+                Some("PermissionRequest") => self.ask_permission(ticket, &payload, reply),
+                _ => {
+                    let _ = reply.send(json!({}));
+                }
+            },
+            Request::Ask { ticket, text, options } => {
+                if self.peek(&ticket).is_none() || options.is_empty() {
+                    let _ = reply.send(json!({ "error": "Nobody can answer this. Choose yourself and report it with `chose`." }));
+                    return;
+                }
+                let question = Question { id: format!("q{}", self.next()), kind: QuestionKind::Decision, text, options };
+                self.wait(&ticket, Pending { question, rule: None, reply });
+            }
+            Request::Lines { ticket, lines } => {
+                // The agent may propose lines while shaping. Once building has started they are agreed,
+                // and an agent that could rewrite them could always finish.
+                let answer = match self.ticket(&ticket) {
+                    Some(t) if t.state == State::Shaping => {
+                        for line in lines {
+                            let new = Line { result: Outcome::NotRun, ..line };
+                            if !t.done_when.iter().any(|l| l.text == new.text) {
+                                t.done_when.push(new);
+                            }
+                        }
+                        json!({ "ok": true })
+                    }
+                    _ => json!({ "error": "Done when is agreed and can only be changed by the person." }),
+                };
+                let _ = reply.send(answer);
+            }
+            Request::Chose { ticket, text } => {
+                if let Some(t) = self.ticket(&ticket) {
+                    t.by_claude.push(text);
+                }
+                let _ = reply.send(json!({ "ok": true }));
+            }
+        }
+    }
+
+    /// Keeps an agent's own editing tools out of other people's work. A shell command can still
+    /// do anything the person can; this is not a security boundary.
+    fn fence(&self, id: &str, payload: &Value) -> Option<String> {
+        let input = &payload["tool_input"];
+        if let Some(command) = input["command"].as_str()
+            && pushes(command)
+        {
+            return Some("Groundwork merges and pushes when the person says so. Leave your work in this folder.".into());
+        }
+        if !matches!(payload["tool_name"].as_str(), Some("Edit" | "Write" | "MultiEdit" | "NotebookEdit")) {
+            return None;
+        }
+        let path = input["file_path"].as_str().or(input["notebook_path"].as_str())?;
+        let place = self.peek(id)?.place.as_ref();
+        let base = place.map(|p| p.path.as_path()).unwrap_or(&self.repo);
+        let target = resolve(&base.join(path));
+        if place.is_some_and(|p| target.starts_with(resolve(&p.path))) {
+            return None;
+        }
+        let forbidden = [&self.repo, &self.config.data];
+        forbidden
+            .iter()
+            .any(|f| target.starts_with(resolve(f)))
+            .then(|| format!("{path} is outside this ticket's folder. Work in {}.", base.display()))
+    }
+
+    fn ask_permission(&mut self, id: TicketId, payload: &Value, reply: Sender<Value>) {
+        let tool = payload["tool_name"].as_str().unwrap_or("a tool").to_string();
+        let input = &payload["tool_input"];
+        let what = ["command", "file_path", "url", "query"]
+            .iter()
+            .find_map(|k| input[*k].as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| input.to_string());
+        let rule = format!("{tool}\u{0}{what}");
+        if self.always.contains(&rule) {
+            let _ = reply.send(permission(true));
+            return;
+        }
+        if self.peek(&id).is_none() {
+            let _ = reply.send(permission(false));
+            return;
+        }
+        let question = Question {
+            id: format!("q{}", self.next()),
+            kind: QuestionKind::Permission,
+            text: if tool == "Bash" { what } else { format!("{tool} {what}") },
+            options: [(ONCE, ""), (ALWAYS, "Until Groundwork quits"), (NO, "")]
+                .map(|(l, d)| Choice { label: l.into(), detail: d.into() })
+                .into(),
+        };
+        self.wait(&id, Pending { question, rule: Some(rule), reply });
+    }
+
+    fn wait(&mut self, id: &str, pending: Pending) {
+        self.live(id).waiting.push_back(pending);
+        self.show_next_question(id);
+    }
+
+    fn next(&mut self) -> u64 {
+        self.runs += 1;
+        self.runs
+    }
+
+    fn drop_questions(&mut self, id: &str) {
+        let Some(live) = self.live.get_mut(id) else { return };
+        for p in live.waiting.drain(..) {
+            let _ = p.reply.send(match p.question.kind {
+                QuestionKind::Permission => permission(false),
+                QuestionKind::Decision => json!({ "error": "The person stopped this." }),
+            });
+        }
+        if let Some(t) = self.ticket(id) {
+            t.question = None;
+        }
+    }
+
+    fn end_session(&mut self, id: &str) {
+        let Some(live) = self.live.get_mut(id) else { return };
+        live.run = 0;
+        if let Some(session) = live.session.take() {
+            // Stopping can take a few seconds. Nobody should wait for it.
+            thread::spawn(move || session.stop());
+        }
+    }
+
+    // ---- checks ----
+
+    fn busy(&self, id: &str) -> bool {
+        self.live.get(id).is_some_and(|l| l.preparing || l.checks.is_some())
+            || self.peek(id).is_some_and(|t| t.state == State::Working && !self.queue.iter().any(|q| q == id))
+    }
+
+    fn cancel_checks(&mut self, id: &str) {
+        if let Some(cancel) = self.live.get_mut(id).and_then(|l| l.checks.take()) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        if let Some(t) = self.ticket(id) {
+            for l in &mut t.done_when {
+                if l.result == Outcome::Running {
+                    l.result = Outcome::NotRun;
+                }
+            }
+        }
+    }
+
+    /// Runs every command line. `merge` continues with the merge when they pass.
+    fn check(&mut self, id: &str, merge: bool) {
+        let Some(place) = self.peek(id).and_then(|t| t.place.clone()) else { return };
+        let Some(t) = self.ticket(id) else { return };
+        let commands: Vec<(usize, String)> = t
+            .done_when
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| match &l.check {
+                Check::Command(c) => Some((i, c.clone())),
+                _ => None,
+            })
+            .collect();
+        for (i, _) in &commands {
+            t.done_when[*i].result = Outcome::Running;
+        }
+        self.set(id, State::Checking, "Checking");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let env = self.setup.env(&self.repo, &place.path, id);
+        let live = self.live(id);
+        live.checks = Some(cancel.clone());
+        if live.run == 0 {
+            // No session is running, but results still need a run to belong to.
+            self.runs += 1;
+            let run = self.runs;
+            self.live(id).run = run;
+        }
+        let run = self.live(id).run;
+        let (tx, ticket) = (self.tx.clone(), id.to_string());
+        thread::spawn(move || {
+            for (line, command) in commands {
+                let tree = git::tree(&place.path).unwrap_or_default();
+                let at = now();
+                let outcome = match checks::run(&command, &place.path, &env, CHECK_TIMEOUT, &cancel) {
+                    Ok(r) if r.ok => Outcome::Passed { at, tree, output: r.output },
+                    Ok(r) if r.timed_out => Outcome::Failed { at, tree, output: format!("Timed out\n{}", r.output) },
+                    Ok(r) => Outcome::Failed { at, tree, output: r.output },
+                    Err(e) => Outcome::Failed { at, tree, output: format!("{e:#}") },
+                };
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let _ = tx.send(Msg::Checked { ticket: ticket.clone(), run, line, outcome });
+            }
+            let _ = tx.send(Msg::ChecksDone { ticket, run, merge });
+        });
+    }
+
+    fn checks_done(&mut self, id: &str, merge: bool) {
+        self.live(id).checks = None;
+        let Some(t) = self.peek(id) else { return };
+        let failed: Vec<(String, String)> = t
+            .done_when
+            .iter()
+            .filter(|l| matches!(l.check, Check::Command(_)))
+            .filter_map(|l| match &l.result {
+                Outcome::Failed { output, .. } => Some((l.text.clone(), output.clone())),
+                _ => None,
+            })
+            .collect();
+        if failed.is_empty() {
+            if merge {
+                self.finish_merge(id);
+            } else {
+                self.end_session(id);
+                self.settle(id);
+            }
+            return;
+        }
+        let names: Vec<&str> = failed.iter().map(|(n, _)| n.as_str()).collect();
+        self.note(id, format!("Failed: {}", names.join(", ")));
+        let rounds = {
+            let live = self.live(id);
+            live.rounds += 1;
+            live.rounds
+        };
+        if rounds >= MAX_ROUNDS {
+            self.end_session(id);
+            self.set(id, State::Stopped, "Stuck");
+            self.note(id, format!("Stuck after {MAX_ROUNDS} rounds"));
+            return;
+        }
+        let report: Vec<String> =
+            failed.iter().map(|(n, o)| format!("{n}\n```\n{}\n```", tail(o, MAX_OUTPUT_TO_AGENT))).collect();
+        self.say(id, &format!("Groundwork ran the checks. These failed. Fix the cause, not the check.\n\n{}", report.join("\n\n")), false);
+    }
+
+    /// Decides between Ready and still waiting for the person, once nothing is running.
+    fn settle(&mut self, id: &str) {
+        let Some(t) = self.ticket(id) else { return };
+        if !matches!(t.state, State::Checking | State::Ready) {
+            return;
+        }
+        let look = t.done_when.iter().filter(|l| l.check == Check::Look && !matches!(l.result, Outcome::Passed { .. })).count();
+        let open = t.done_when.len() - t.proven();
+        t.state = State::Ready;
+        t.status = match (look, open) {
+            (_, 0) => "Ready".into(),
+            (0, n) => format!("Ready, {n} not proven"),
+            (n, _) => format!("Look at {n}"),
+        };
+    }
+
+    // ---- merging ----
+
+    fn merge(&mut self, id: &str) {
+        let Some(t) = self.peek(id) else { return };
+        if t.state == State::Merged || self.busy(id) {
+            return;
+        }
+        let Some(place) = t.place.clone() else { return };
+        self.drop_questions(id);
+        self.end_session(id);
+        self.set(id, State::Checking, "Merging");
+        let (tx, repo, ticket) = (self.tx.clone(), self.repo.clone(), id.to_string());
+        thread::spawn(move || {
+            let result = git::update(&repo, &place);
+            let tree = git::tree(&place.path).unwrap_or_default();
+            let _ = tx.send(Msg::ReadyToMerge { ticket, result, tree });
+        });
+    }
+
+    fn ready_to_merge(&mut self, id: &str, result: Result<Vec<String>>, tree: String) {
+        match result {
+            Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
+            Ok(files) if !files.is_empty() => {
+                self.note(id, format!("Conflicts: {}", files.join(", ")));
+                self.set(id, State::Working, "Resolving conflicts");
+                self.say(
+                    id,
+                    &format!(
+                        "The main branch changed the same places. Resolve the conflicts in these files, keeping the intent of both sides, and leave everything uncommitted:\n{}",
+                        files.join("\n")
+                    ),
+                    false,
+                );
+            }
+            Ok(_) => {
+                let current = |l: &Line| match &l.result {
+                    Outcome::Passed { tree: t, .. } => *t == tree,
+                    _ => false,
+                };
+                let fresh = self
+                    .peek(id)
+                    .is_some_and(|t| t.done_when.iter().filter(|l| matches!(l.check, Check::Command(_))).all(current));
+                if fresh { self.finish_merge(id) } else { self.check(id, true) }
+            }
+        }
+    }
+
+    fn finish_merge(&mut self, id: &str) {
+        let Some(t) = self.peek(id) else { return };
+        let Some(place) = t.place.clone() else { return };
+        let message = commit_message(t);
+        self.set(id, State::Checking, "Merging");
+        let (tx, repo, id) = (self.tx.clone(), self.repo.clone(), id.to_string());
+        thread::spawn(move || {
+            let result = git::merge(&repo, &place, &message);
+            if matches!(result, Ok(MergeResult::Merged(_))) {
+                let _ = git::remove_worktree(&repo, &place, true);
+            }
+            let _ = tx.send(Msg::Merged(id, result));
+        });
+    }
+
+    fn merged(&mut self, id: &str, result: Result<MergeResult>) {
+        match result {
+            Ok(MergeResult::Merged(commit)) => {
+                self.set(id, State::Merged, "Merged");
+                self.note(id, format!("Merged as {}", commit.chars().take(8).collect::<String>()));
+                if let Some(t) = self.ticket(id) {
+                    t.place = None;
+                }
+                self.live.remove(id);
+                // The merge may have changed how copies are prepared.
+                if let Ok(setup) = Setup::load(&self.repo) {
+                    self.setup = setup;
+                }
+            }
+            Ok(MergeResult::Conflicts(files)) => self.fail(id, "Conflicts", files.join(", ")),
+            Ok(MergeResult::CheckoutBusy(files)) => {
+                self.set(id, State::Ready, "Your checkout has changes");
+                self.note(id, format!("Not merged. Uncommitted in your checkout: {}", files.join(", ")));
+            }
+            Err(e) => self.fail(id, "Can't merge", format!("{e:#}")),
+        }
+    }
+
+    fn discard(&mut self, id: &str) {
+        self.queue.retain(|q| q != id);
+        self.cancel_checks(id);
+        self.drop_questions(id);
+        self.end_session(id);
+        let place = self.peek(id).and_then(|t| t.place.clone());
+        self.set(id, State::Stopped, "Discarding");
+        let (tx, repo, id) = (self.tx.clone(), self.repo.clone(), id.to_string());
+        thread::spawn(move || {
+            let result = place.map_or(Ok(()), |p| git::remove_worktree(&repo, &p, true));
+            let _ = tx.send(Msg::Discarded(id, result));
+        });
+    }
+}
+
+const ONCE: &str = "Once";
+const ALWAYS: &str = "Always here";
+const NO: &str = "No";
+
+const SYSTEM: &str = "\
+You are working on one ticket inside Groundwork, an app that runs several agents at once.
+- Groundwork runs the checks listed under Done when after you finish, and reports failures to you. Saying that something works does not count. Never weaken a test or a check to make it pass.
+- When two answers are reasonable in this repo and the person would notice the difference, ask with the `ask` tool from the groundwork server. Do not ask about things the repo already settles.
+- When you make a smaller choice yourself that the ticket does not cover, record it with the `chose` tool in one short sentence.
+- Work only in the current folder. Leave your changes uncommitted, and do not push. Groundwork commits and merges when the person says so.
+- Finish with one or two plain sentences on what changed.";
+
+fn shaping_message(request: &str) -> String {
+    format!(
+        "{request}\n\n---\nDon't change anything yet. Help me turn this into a clear ticket.\n\
+         1. Look at how the code does similar things today, and tell me briefly, naming files.\n\
+         2. Ask me the few questions that really matter, one at a time, with the `ask` tool.\n\
+         3. Propose what must be true when this is done with the `done_when` tool: short lines, each with a command that proves it where possible.\n\
+         Then stop."
+    )
+}
+
+fn build_message(t: &Ticket) -> String {
+    let mut m = t.request.clone();
+    // Everything the person said or answered while shaping belongs to the ticket.
+    let said: Vec<&str> = t
+        .transcript
+        .iter()
+        .skip(1)
+        .filter_map(|e| match e {
+            Entry::You(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    if !said.is_empty() {
+        m += &format!("\n\nDecided so far:\n- {}", said.join("\n- "));
+    }
+    if !t.done_when.is_empty() {
+        m += "\n\nDone when:";
+        for l in &t.done_when {
+            m += &match &l.check {
+                Check::Command(c) if *c == l.text => format!("\n- `{c}` passes"),
+                Check::Command(c) => format!("\n- {} (checked with `{c}`)", l.text),
+                Check::Look => format!("\n- {} (the person will look)", l.text),
+                Check::None => format!("\n- {}", l.text),
+            };
+        }
+    }
+    m
+}
+
+fn commit_message(t: &Ticket) -> String {
+    let mut m = t.title.clone();
+    if t.request.trim() != t.title {
+        m += &format!("\n\n{}", t.request.trim());
+    }
+    let proven: Vec<String> =
+        t.done_when.iter().map(|l| format!("[{}] {}", if matches!(l.result, Outcome::Passed { .. }) { "x" } else { " " }, l.text)).collect();
+    if !proven.is_empty() {
+        m += &format!("\n\nDone when:\n{}", proven.join("\n"));
+    }
+    if !t.by_claude.is_empty() {
+        m += &format!("\n\nDecided by Claude:\n- {}", t.by_claude.join("\n- "));
+    }
+    m
+}
+
+fn permission(allow: bool) -> Value {
+    let decision =
+        if allow { json!({ "behavior": "allow" }) } else { json!({ "behavior": "deny", "message": "The person said no." }) };
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
+}
+
+fn gone() -> Value {
+    json!({ "error": "Groundwork is closing." })
+}
+
+/// True for a plain `git push` anywhere in the command. Easy to disguise, so it is a reminder and not a guard.
+fn pushes(command: &str) -> bool {
+    let words: Vec<&str> = command.split(|c: char| c.is_whitespace() || ";&|()".contains(c)).filter(|w| !w.is_empty()).collect();
+    words.iter().enumerate().any(|(i, w)| {
+        *w == "git" && words[i + 1..].iter().find(|w| !w.starts_with('-')).is_some_and(|w| *w == "push")
+    })
+}
+
+/// Follows links in the part of the path that exists, and removes `..` from the rest.
+fn resolve(path: &Path) -> PathBuf {
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                clean = clean.canonicalize().unwrap_or(clean);
+                clean.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => clean.push(other),
+        }
+    }
+    let mut missing = vec![];
+    let mut at = clean.as_path();
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return missing.iter().rev().fold(real, |p, m| p.join(m));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_os_string());
+                at = parent;
+            }
+            _ => return clean,
+        }
+    }
+}
+
+fn title(request: &str) -> String {
+    let line = request.lines().next().unwrap_or_default().trim().trim_end_matches('.');
+    if line.chars().count() <= 60 {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(58).collect();
+    format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a))
+}
+
+fn slug(title: &str) -> String {
+    let s: String = title.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let s = s.split('-').filter(|p| !p.is_empty()).take(5).collect::<Vec<_>>().join("-");
+    if s.is_empty() { "ticket".into() } else { s }
+}
+
+fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    // The time keeps ids unique across discarded tickets whose branch might still exist.
+    let base = format!("{base}-{:x}", now() & 0xff_ffff);
+    (0..).map(|n| if n == 0 { base.clone() } else { format!("{base}-{n}") }).find(|id| !taken(id)).unwrap_or(base)
+}
+
+fn tail(s: &str, max: usize) -> String {
+    let count = s.chars().count();
+    if count <= max { s.trim().to_string() } else { format!("…{}", s.chars().skip(count - max).collect::<String>().trim_end()) }
+}
+
+fn now() -> Time {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
+}
+
+fn random(n: usize) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut b = vec![0; n];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).context("no random numbers")?;
+    Ok(b)
+}
+
+fn random_hex(n: usize) -> Result<String> {
+    Ok(random(n)?.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn uuid() -> Result<String> {
+    let mut b = random(16)?;
+    b[6] = b[6] & 0x0f | 0x40;
+    b[8] = b[8] & 0x3f | 0x80;
+    let h: String = b.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_push_is_noticed_but_words_like_it_are_not() {
+        assert!(pushes("git push"));
+        assert!(pushes("cargo test && git -c a=b push origin main") || pushes("cargo test && git push origin main"));
+        assert!(!pushes("git status"));
+        assert!(!pushes("echo push"));
+        assert!(!pushes("git stash push-later"));
+    }
+
+    #[test]
+    fn paths_cannot_leave_through_dots_or_links() {
+        let dir = std::env::temp_dir().canonicalize().unwrap().join(format!("gw-resolve-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        std::fs::create_dir_all(dir.join("b")).unwrap();
+        std::os::unix::fs::symlink(dir.join("b"), dir.join("a/link")).unwrap();
+        assert_eq!(resolve(&dir.join("a/../b/new.txt")), dir.join("b/new.txt"));
+        assert_eq!(resolve(&dir.join("a/link/new.txt")), dir.join("b/new.txt"));
+        std::fs::remove_file(dir.join("a/link")).unwrap();
+        for d in ["a", "b", ""] {
+            std::fs::remove_dir(dir.join(d)).unwrap();
+        }
+    }
+
+    #[test]
+    fn titles_and_ids_are_short() {
+        assert_eq!(title("Fix the thing.\nMore"), "Fix the thing");
+        assert!(title(&"word ".repeat(40)).chars().count() <= 60);
+        assert_eq!(slug("Größe: fix ⌘N, now please and later"), "gr-e-fix-n-now");
+        assert_eq!(slug("⌘"), "ticket");
+    }
 }

@@ -217,6 +217,8 @@ impl Ticket {
             || matches!(self.state, State::Shaping | State::Ready | State::Stopped)
     }
 
+    /// Lines that passed. The engine clears results as soon as an agent works again, and Merge
+    /// compares each result's tree with the worktree, so a stale pass is never merged.
     pub fn proven(&self) -> usize {
         self.done_when.iter().filter(|l| matches!(l.result, Outcome::Passed { .. })).count()
     }
