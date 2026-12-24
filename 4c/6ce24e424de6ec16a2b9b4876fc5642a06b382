@@ -1,0 +1,71 @@
+crates/core/src/git.rs
+  s_5f63fa31c889c4::t_518fa2d22d5183 271
+  s_5f63fa31c889c4::t_20618f6b71602f 1090
+crates/app/src/app/tests.rs
+  s_5f63fa31c889c4::t_9c18b4dcb52ce3 348-520
+crates/app/src/app/overview.rs
+  s_5f63fa31c889c4::t_e2bca30d060b97 253
+crates/app/src/main.rs
+  s_5f63fa31c889c4::t_fd4913f01e0146 4-6,9-11,13-23,33-77
+crates/app/src/app/parts.rs
+  s_5f63fa31c889c4::t_e2bca30d060b97 89-91,274,376,386,451
+crates/app/src/app/mod.rs
+  s_5f63fa31c889c4::t_fd4913f01e0146 61-66
+  s_5f63fa31c889c4::t_e2bca30d060b97 195-196,223-245,260-266,268,353-356,358,379-391,395-396,398,406,415-419,444,454,550,561-562,568-570,578-580,583,604-606,621-622
+  s_5f63fa31c889c4::t_9c18b4dcb52ce3 267,357,392-393,397
+  s_5f63fa31c889c4::t_33e90bdad11072 394
+crates/app/src/app/sheets.rs
+  s_5f63fa31c889c4::t_9c18b4dcb52ce3 18-24,413
+  s_5f63fa31c889c4::t_e2bca30d060b97 12-17,25-39,48,57,129,131-132,165-169,188-364,366-412,414-444
+  s_5f63fa31c889c4::t_8a6c54df04b571 365
+  s_5f63fa31c889c4::t_3d7eb2d5aafdca 445
+tools/try.sh
+  s_5f63fa31c889c4::t_a216f8da06d9b8 1-23
+crates/app/src/demo.rs
+  s_5f63fa31c889c4::t_e2bca30d060b97 117-121,160-165,167,175,195,251,260,336,916,993
+  s_5f63fa31c889c4::t_9c18b4dcb52ce3 47-50,446-458,463,778,784-785,813,846,901
+  s_5f63fa31c889c4::t_8a6c54df04b571 867
+crates/core/tests/engine.rs
+  s_5f63fa31c889c4::t_518fa2d22d5183 55-60,115,139,205,221,262-311
+crates/app/src/app/ticket.rs
+  s_5f63fa31c889c4::t_e2bca30d060b97 30-35,298,304-310,317,319,360-362,371-380,520,522,546,549-550
+crates/core/src/setup.rs
+  s_5f63fa31c889c4::t_518fa2d22d5183 71-76
+crates/core/src/engine.rs
+  s_5f63fa31c889c4::t_fd4913f01e0146 29-30,145,169-171
+  s_5f63fa31c889c4::t_518fa2d22d5183 119,172,242-244,358,360,366-369,371,375-377,397,447-448,624,900-903,989-991,1101-1122,1135-1142,1199-1206,1246-1253
+  s_5f63fa31c889c4::t_6d8904258d3372 1254-1255
+crates/app/src/app/shell.rs
+  s_5f63fa31c889c4::t_e2bca30d060b97 36,41,76
+crates/app/src/app/code.rs
+  s_5f63fa31c889c4::t_e2bca30d060b97 76-82
+crates/core/src/model.rs
+  s_5f63fa31c889c4::t_9fdf1bd3a7ab18 21-23,33-35,161-163,221-224
+crates/core/src/store.rs
+  s_5f63fa31c889c4::t_e59c9bd6626357 100
+crates/app/src/app/changes.rs
+  s_5f63fa31c889c4::t_e2bca30d060b97 26-27,41-42,53,74-77,125,200-201,319,384,395,503,505-528,530,541,591,616-623,658-663
+crates/core/src/session.rs
+  s_5f63fa31c889c4::t_a216f8da06d9b8 84,97
+  s_5f63fa31c889c4::t_518fa2d22d5183 551,554,557-574
+  s_5f63fa31c889c4::t_8c4a5b3d087218 682,684
+  s_5f63fa31c889c4::t_e59c9bd6626357 680
+Cargo.lock
+  s_5f63fa31c889c4::t_00971b2ba5023a 3236,3239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4c6ce24e424de6ec16a2b9b4876fc5642a06b382",
+  "prompts": {},
+  "sessions": {
+    "s_5f63fa31c889c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12431e5e-d61f-4577-bfd1-fdf161bf77e1",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
