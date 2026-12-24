@@ -1,0 +1,243 @@
+design/reviews/round-1/elena.md
+  s_5f63fa31c889c4::t_1e0739adb839e9 1-66
+spikes/s1-window/Cargo.lock
+  s_5f63fa31c889c4::t_192339161acf61 1-9310
+design/DECISIONS.md
+  s_5f63fa31c889c4::t_f07ebcae290cd9 1-528
+design/reviews/scores.csv
+  s_5f63fa31c889c4::t_de7ea7fd142bcb 1-42
+crates/app/src/main.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+design/BRIEF.md
+  s_5f63fa31c889c4::t_b66a9d9f3d5b72 1-78
+rust-toolchain.toml
+  s_5f63fa31c889c4::t_a19bb5ea95599f 1-3
+design/versions/PLAN-v4.md
+  s_5f63fa31c889c4::t_1fdc20b136f4b5 1-694
+design/page/index.html
+  s_5f63fa31c889c4::t_b6afadd9fb094f 1-18
+design/versions/PLAN-v10.md
+  s_5f63fa31c889c4::t_8ba3c483b28c12 1-469
+Cargo.lock
+  s_5f63fa31c889c4::t_99850ea261b20d 1-9321
+crates/core/src/bridge.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+crates/core/src/checks.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+design/versions/page-v8/dist/index.html
+  s_5f63fa31c889c4::t_4c4b2d4edbacef 1-677
+Cargo.toml
+  s_5f63fa31c889c4::t_cbbe373fe07c75 1-20
+design/page/check.sh
+  s_5f63fa31c889c4::t_72643035df2b51 1-4
+design/page/app.js
+  s_5f63fa31c889c4::t_506ab3380a66da 1-179
+design/reviews/round-2/sam.md
+  s_5f63fa31c889c4::t_77f27e185f4852 1-76
+design/reviews/round-4/maya.md
+  s_5f63fa31c889c4::t_32a6c42e40a5e0 1-75
+design/reviews/round-4/aiko.md
+  s_5f63fa31c889c4::t_4d07b4b6e02009 1-65
+design/versions/PLAN-v8.md
+  s_5f63fa31c889c4::t_71fa50352d4094 1-402
+design/versions/page-v8/style.css
+  s_5f63fa31c889c4::t_7fcf88b3f1f749 1-95
+crates/app/Cargo.toml
+  s_5f63fa31c889c4::t_3cad47cc05b497 1-14
+design/versions/PLAN-v6.md
+  s_5f63fa31c889c4::t_670fa674509f8b 1-790
+design/reviews/round-3/aiko.md
+  s_5f63fa31c889c4::t_dd9dead010376e 1-47
+design/versions/page-v8/dist/check.js
+  s_5f63fa31c889c4::t_6cd2613890c4d2 1-133
+design/page/dist/index.html
+  s_5f63fa31c889c4::t_b13b99c59a973e 1-830
+design/reviews/round-3/priya.md
+  s_5f63fa31c889c4::t_fb1bb64acb69b6 1-39
+design/versions/page-v7/index.html
+  s_5f63fa31c889c4::t_64071c8aa34697 1-12
+crates/core/src/engine.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1-11
+design/reviews/round-5/marcus.md
+  s_5f63fa31c889c4::t_1b6ede0e3c699a 1-40
+crates/core/src/session.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+design/reviews/round-5/elena.md
+  s_5f63fa31c889c4::t_5246e6c7e8c383 1-47
+design/CLAUDE-CODE-FACTS.md
+  s_5f63fa31c889c4::t_c2c253ad95b7db 1-88
+design/page/build.py
+  s_5f63fa31c889c4::t_9b5af6924f6f59 1-7
+crates/core/src/setup.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+design/reviews/round-4/jonas.md
+  s_5f63fa31c889c4::t_b19b8341c1ed55 1-79
+design/reviews/round-2/marcus.md
+  s_5f63fa31c889c4::t_d76db3955ac8e8 1-67
+design/versions/page-v7/more.html
+  s_5f63fa31c889c4::t_3c99ee25fef3b1 1-29
+design/reviews/round-5/sam.md
+  s_5f63fa31c889c4::t_b9da9212a67d18 1-50
+.groundwork/setup.json
+  s_5f63fa31c889c4::t_053b68607e9336 1-9
+spikes/s1-window/src/main.rs
+  s_5f63fa31c889c4::t_0d125e801ff9d6 1-32
+design/versions/page-v8/index.html
+  s_5f63fa31c889c4::t_1e07136d104083 1-18
+design/versions/page-v7/style.css
+  s_5f63fa31c889c4::t_06853ba1c5c1fd 1-153
+.gitignore
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+  s_5f63fa31c889c4::t_20008842a2d160 2-5
+design/reviews/round-1/sam.md
+  s_5f63fa31c889c4::t_8d98f4f997149e 1-62
+crates/core/src/model.rs
+  s_5f63fa31c889c4::t_b40c25684145a9 1-227
+design/reviews/round-1/jonas.md
+  s_5f63fa31c889c4::t_dd35bd0a538da4 1-64
+design/reviews/round-5/maya.md
+  s_5f63fa31c889c4::t_51e2d9fed90391 1-37
+design/reviews/round-3/jonas.md
+  s_5f63fa31c889c4::t_2cd3f622ca1266 1-47
+design/page/dist/check.js
+  s_5f63fa31c889c4::t_5655c56d4788ac 1-185
+design/versions/page-v8/app.js
+  s_5f63fa31c889c4::t_346d83a3d9f3a6 1-127
+design/reviews/round-5/jonas.md
+  s_5f63fa31c889c4::t_92fdbbdb2b80c9 1-51
+design/versions/PLAN-v9.md
+  s_5f63fa31c889c4::t_7ddf450c638289 1-442
+design/reviews/round-1/maya.md
+  s_5f63fa31c889c4::t_45d557b6942632 1-69
+design/reviews/round-3/sam.md
+  s_5f63fa31c889c4::t_31b46d4cc23898 1-43
+design/page/prod.js
+  s_5f63fa31c889c4::t_3271bf519c6896 1-5
+design/reviews/round-3/maya.md
+  s_5f63fa31c889c4::t_aa4638ade1b93a 1-52
+design/page/prod.css
+  s_5f63fa31c889c4::t_334375a86bb594 1-27
+spikes/s1-window/Cargo.toml
+  s_5f63fa31c889c4::t_a35137a83c5d93 1-3
+  s_5f63fa31c889c4::t_2bdaaadfedbc3b 7
+  s_5f63fa31c889c4::t_dde8a0238bb253 4-6
+  s_5f63fa31c889c4::t_5784c884e8318a 8-10
+design/versions/PLAN-v7.md
+  s_5f63fa31c889c4::t_26eb8cde8335e1 1-783
+design/reviews/round-4/elena.md
+  s_5f63fa31c889c4::t_4e86b4a96fbbfd 1-84
+design/versions/page-v7/page.js
+  s_5f63fa31c889c4::t_bab35259810ded 1-8
+design/reviews/round-4/factcheck.md
+  s_5f63fa31c889c4::t_57f7890394648d 1-41
+design/reviews/round-1/aiko.md
+  s_5f63fa31c889c4::t_2b07fffe268738 1-67
+design/reviews/round-3/factcheck.md
+  s_5f63fa31c889c4::t_610281834ff8a0 1-37
+design/reviews/round-5/theo.md
+  s_5f63fa31c889c4::t_a9181d0d59f019 1-43
+design/reviews/round-3/elena.md
+  s_5f63fa31c889c4::t_2817421e085566 1-49
+design/reviews/round-1/marcus.md
+  s_5f63fa31c889c4::t_630deabd18a7d1 1-56
+design/versions/PLAN-v3.md
+  s_5f63fa31c889c4::t_67daf6a4433398 1-690
+design/reviews/round-2/theo.md
+  s_5f63fa31c889c4::t_e51add05568c7f 1-69
+crates/core/src/git.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+design/reviews/round-2/jonas.md
+  s_5f63fa31c889c4::t_b2934c9ebb65cc 1-72
+design/reviews/round-2/maya.md
+  s_5f63fa31c889c4::t_95db04b1ad186b 1-79
+design/versions/page-v8/prod.js
+  s_5f63fa31c889c4::t_cf491be55c3094 1-5
+design/reviews/round-3/outsider.md
+  s_5f63fa31c889c4::t_8a283aac1c6b91 1-54
+design/PLAN.md
+  s_5f63fa31c889c4::t_05b3a010707760 1-471
+design/versions/page-v7/app.js
+  s_5f63fa31c889c4::t_80892e8a72d9fd 1-169
+design/reviews/round-4/priya.md
+  s_5f63fa31c889c4::t_ee268c0f61c7d3 1-76
+design/reviews/round-4/sam.md
+  s_5f63fa31c889c4::t_876cd66dc1cac1 1-79
+design/versions/PLAN-v11.md
+  s_5f63fa31c889c4::t_ff7bb0225d27ff 1-471
+design/versions/page-v7/dist/index.html
+  s_5f63fa31c889c4::t_e51ccce1a2bc29 1-1156
+design/reviews/round-1/priya.md
+  s_5f63fa31c889c4::t_d591f29d2d5e29 1-61
+design/reviews/round-2/elena.md
+  s_5f63fa31c889c4::t_9ac618f963b611 1-74
+design/versions/PLAN-v5.md
+  s_5f63fa31c889c4::t_386c31e10acf00 1-837
+design/reviews/round-2/aiko.md
+  s_5f63fa31c889c4::t_bd3e61fbd7ac15 1-72
+design/reviews/round-3/theo.md
+  s_5f63fa31c889c4::t_85d181cfcaabc8 1-51
+design/reviews/ROUND-4-RULES.md
+  s_5f63fa31c889c4::t_b9b8ab7c6921a3 1-13
+design/reviews/ROUND-RULES.md
+  s_5f63fa31c889c4::t_53aa351be865d8 1-7
+spikes/s3-drive/drive.py
+  s_5f63fa31c889c4::t_815ae0d424434e 1-69
+design/versions/page-v8/build.py
+  s_5f63fa31c889c4::t_0788621472d852 1-7
+docs/BUILD.md
+  s_5f63fa31c889c4::t_144e28884910ca 1-49
+  s_5f63fa31c889c4::t_3cad47cc05b497 50-101
+design/reviews/round-5/aiko.md
+  s_5f63fa31c889c4::t_714efc8717b9cb 1-38
+design/reviews/round-2/priya.md
+  s_5f63fa31c889c4::t_343e05671f0ee8 1-68
+design/reviews/round-3/marcus.md
+  s_5f63fa31c889c4::t_4e7913bec9649a 1-41
+design/versions/PLAN-v2.md
+  s_5f63fa31c889c4::t_70c1797566d171 1-702
+design/versions/page-v7/build.py
+  s_5f63fa31c889c4::t_f50d9f6999a2c6 1-8
+design/page/style.css
+  s_5f63fa31c889c4::t_3001766934f21f 1-127
+design/personas/PERSONAS.md
+  s_5f63fa31c889c4::t_d9ad63cb353129 1-31
+design/reviews/round-1/theo.md
+  s_5f63fa31c889c4::t_4d2629c151e3a3 1-57
+crates/core/src/lib.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 7-10,12-14
+  s_5f63fa31c889c4::t_f8f5a7b3b96e02 1-6,11
+design/reviews/ROUND-5-RULES.md
+  s_5f63fa31c889c4::t_f579e2f6b3dd79 1-9
+design/reviews/round-5/priya.md
+  s_5f63fa31c889c4::t_1026e74a1d007c 1-51
+design/reviews/round-4/marcus.md
+  s_5f63fa31c889c4::t_50e0b7d6ecbe2e 1-85
+crates/core/Cargo.toml
+  s_5f63fa31c889c4::t_8e4c84b1f409c2 1-9
+design/versions/page-v4/index.html
+  s_5f63fa31c889c4::t_0e1d783451f5fd 1-866
+crates/core/src/store.rs
+  s_5f63fa31c889c4::t_3cad47cc05b497 1
+design/reviews/round-4/theo.md
+  s_5f63fa31c889c4::t_f50e393484325d 1-74
+design/versions/PLAN-v1.md
+  s_5f63fa31c889c4::t_04adf7b8d882e3 1-692
+design/versions/page-v8/prod.css
+  s_5f63fa31c889c4::t_c68d6b0d192c0b 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d4876ad5a03369c07029e8428ed20f472ae06d8",
+  "prompts": {},
+  "sessions": {
+    "s_5f63fa31c889c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12431e5e-d61f-4577-bfd1-fdf161bf77e1",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
