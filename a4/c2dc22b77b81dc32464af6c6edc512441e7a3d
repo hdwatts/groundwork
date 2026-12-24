@@ -1,0 +1,29 @@
+crates/core/tests/engine.rs
+  s_5f63fa31c889c4::t_20485c0f54ef9c 294-295
+  s_5f63fa31c889c4::t_e20c56d939b0c5 343-359
+crates/core/src/engine.rs
+  s_5f63fa31c889c4::t_e20c56d939b0c5 562-569,572-582,595-596,598,674-679
+  s_5f63fa31c889c4::t_c425060bfd904e 570-571
+  s_5f63fa31c889c4::t_20485c0f54ef9c 308-313,1101,1194,1267
+  s_5f63fa31c889c4::t_a4edf87080d41c 680
+crates/core/src/git.rs
+  s_5f63fa31c889c4::t_e20c56d939b0c5 343-346
+docs/BUILD.md
+  s_5f63fa31c889c4::t_f9190f7ab387e6 103-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a4c2dc22b77b81dc32464af6c6edc512441e7a3d",
+  "prompts": {},
+  "sessions": {
+    "s_5f63fa31c889c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12431e5e-d61f-4577-bfd1-fdf161bf77e1",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
