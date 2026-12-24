@@ -280,6 +280,42 @@ pub fn diff(place: &Place) -> Result<Diff> {
 
 // Running git
 
+/// A file of a worktree as a person sees it in a list: tracked or untracked, never ignored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    /// Relative to the worktree, with `/` between folders.
+    pub path: String,
+    /// Differs from what git has committed, or is new.
+    pub changed: bool,
+}
+
+/// The worktree's files, sorted by path. Files deleted from the worktree are left out.
+pub fn files(worktree: &Path) -> Result<Vec<Listed>> {
+    let listed = ok(&mut git(worktree, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]))?;
+    let status = ok(&mut git(worktree, &["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]))?;
+    let mut changed = HashSet::new();
+    let mut deleted = HashSet::new();
+    for entry in status.split(|b| *b == 0).filter(|e| e.len() > 3) {
+        let path = String::from_utf8_lossy(&entry[3..]).into_owned();
+        if entry[1] == b'D' || (entry[0] == b'D' && entry[1] == b' ') {
+            deleted.insert(path);
+        } else {
+            changed.insert(path);
+        }
+    }
+    let mut out: Vec<Listed> = listed
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .filter(|p| !deleted.contains(p))
+        .map(|path| Listed { changed: changed.contains(&path), path })
+        .collect();
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    // A file in conflict is listed once per side.
+    out.dedup_by(|a, b| a.path == b.path);
+    Ok(out)
+}
+
 fn git(dir: &Path, args: &[&str]) -> Command {
     let mut c = Command::new("git");
     c.arg("-C").arg(dir).args(["--no-pager", "--literal-pathspecs"]);
@@ -955,6 +991,19 @@ mod tests {
         commit_all(&repo, "start");
         let place = add_worktree(&repo, &temp.path.join("wt"), "gw/t1").unwrap();
         World { temp, repo, place }
+    }
+
+    #[test]
+    fn files_lists_tracked_and_new_but_not_ignored_or_deleted() {
+        let w = world(&[("src/b.rs", "b\n"), (".gitignore", "target/\n"), ("gone.txt", "x\n")]);
+        let wt = w.wt();
+        write(wt, "src/b.rs", "changed\n");
+        write(wt, "new/c.txt", "c\n");
+        write(wt, "target/out", "o\n");
+        fs::remove_file(wt.join("gone.txt")).unwrap();
+        let listed: Vec<_> = files(wt).unwrap().into_iter().map(|f| (f.path, f.changed)).collect();
+        let want = [(".gitignore", false), ("a.txt", false), ("new/c.txt", true), ("src/b.rs", true)];
+        assert_eq!(listed, want.map(|(p, c)| (p.to_string(), c)));
     }
 
     impl World {

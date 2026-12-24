@@ -36,6 +36,10 @@ actions!(
         ShowChanges,
         ShowFiles,
         ShowTerminal,
+        SaveFile,
+        FindFile,
+        ChooseUp,
+        ChooseDown,
         Stop,
         Back,
         Submit,
@@ -120,6 +124,12 @@ fn init(cx: &mut App) {
         KeyBinding::new("cmd-2", ShowChanges, anywhere),
         KeyBinding::new("cmd-3", ShowFiles, anywhere),
         KeyBinding::new("cmd-4", ShowTerminal, anywhere),
+        KeyBinding::new("cmd-s", SaveFile, anywhere),
+        KeyBinding::new("cmd-s", SaveFile, field),
+        KeyBinding::new("cmd-p", FindFile, anywhere),
+        KeyBinding::new("cmd-p", FindFile, field),
+        KeyBinding::new("up", ChooseUp, Some("Finder > Input")),
+        KeyBinding::new("down", ChooseDown, Some("Finder > Input")),
         KeyBinding::new("cmd-.", Stop, anywhere),
         KeyBinding::new("cmd-.", Stop, field),
         KeyBinding::new("cmd-enter", Submit, anywhere),
@@ -152,6 +162,8 @@ fn menus(cx: &mut App) {
             "File",
             vec![
                 MenuItem::action("New", NewTicket),
+                MenuItem::action("Save", SaveFile),
+                MenuItem::action("Find File", FindFile),
                 MenuItem::separator(),
                 MenuItem::action("Close Window", CloseWindow),
             ],
@@ -204,6 +216,19 @@ pub enum Sheet {
     Discard(TicketId),
     /// The lines of Done when, as fields.
     Lines(TicketId),
+    /// Unsaved files that what was asked would lose.
+    Unsaved(After),
+}
+
+/// What waits for the answer about unsaved files.
+#[derive(Clone, PartialEq, Debug)]
+pub enum After {
+    Merge(TicketId, Option<String>),
+    Discard(TicketId),
+    /// Close one open file.
+    Close(TicketId, String),
+    CloseWindow,
+    Quit,
 }
 
 struct Draft {
@@ -268,6 +293,11 @@ pub struct Shell {
     changes: HashMap<TicketId, changes::Changes>,
     files: HashMap<TicketId, files::Files>,
     terminals: HashMap<TicketId, terminal::Terminal>,
+    /// Compares the open files with the disk while Files is on screen.
+    files_poll: Option<Task<()>>,
+    /// How often the app was told to quit.
+    #[cfg(test)]
+    quits: usize,
     shown: Option<ticket::Shown>,
     /// When each open question was first seen.
     asked: HashMap<TicketId, ((String, String), Instant)>,
@@ -291,6 +321,14 @@ type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// A click that sends a command.
 fn sends(command: Command, cx: &Context<Shell>) -> OnClick {
     Box::new(cx.listener(move |this, _, _, _| this.send(command.clone())))
+}
+
+/// A click that merges, once nothing unsaved is in the way.
+fn merges(id: &str, seen: Option<String>, cx: &Context<Shell>) -> OnClick {
+    let id = id.to_string();
+    Box::new(cx.listener(move |this, _, window, cx| {
+        this.guard(After::Merge(id.clone(), seen.clone()), window, cx)
+    }))
 }
 
 /// A click that opens a ticket.
@@ -348,6 +386,11 @@ impl Shell {
                 }
             }
         });
+        // The window's close button asks about unsaved files too.
+        let me = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            me.update(cx, |this, cx| this.may_close(window, cx)).unwrap_or(true)
+        });
         let mut this = Shell {
             backend,
             ws: Arc::default(),
@@ -363,6 +406,9 @@ impl Shell {
             changes: HashMap::new(),
             files: HashMap::new(),
             terminals: HashMap::new(),
+            files_poll: None,
+            #[cfg(test)]
+            quits: 0,
             shown: None,
             asked: HashMap::new(),
             opened: None,
@@ -414,10 +460,16 @@ impl Shell {
         self.logs.retain(|id, _| !gone(id));
         self.drafts.retain(|id, _| !gone(id));
         self.changes.retain(|id, _| !gone(id));
+        self.files.retain(|id, _| !gone(id));
         if self.open.as_ref().is_some_and(gone) {
             self.show(None, window, cx);
         }
-        if let Some(Sheet::Output { ticket, .. } | Sheet::Discard(ticket) | Sheet::Lines(ticket)) = &self.sheet
+        if let Some(
+            Sheet::Output { ticket, .. }
+            | Sheet::Discard(ticket)
+            | Sheet::Lines(ticket)
+            | Sheet::Unsaved(After::Merge(ticket, _) | After::Discard(ticket) | After::Close(ticket, _)),
+        ) = &self.sheet
             && gone(ticket)
         {
             self.close_sheet(window, cx);
@@ -469,6 +521,7 @@ impl Shell {
             self.tab = tab;
             self.focus.focus(window, cx);
             self.refresh_changes(cx);
+            self.refresh_files(window, cx);
             cx.notify();
         }
     }

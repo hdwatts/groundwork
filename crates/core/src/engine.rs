@@ -356,6 +356,9 @@ impl Worker {
             Msg::ReadyToMerge { ticket, run, result } => {
                 if self.live.get(&ticket).is_some_and(|l| l.job == run) {
                     self.ready_to_merge(&ticket, result);
+                } else if let (Ok(updated), Some(place)) = (&result, self.ticket(&ticket).and_then(|t| t.place.as_mut())) {
+                    // The merge was called off, but the worktree holds the update now, so its base moved.
+                    place.base = updated.base.clone();
                 }
             }
             Msg::Merged(id, result) => self.merged(&id, result),
@@ -380,6 +383,8 @@ impl Worker {
             Command::Build(id, _) | Command::Say(id, _) | Command::SetLines(id, _) | Command::Comment(id, _) => Some(id),
             Command::Check(id) | Command::Stop(id) | Command::SendBack(id) | Command::Merge(id, _) | Command::Discard(id) => Some(id),
             Command::Answer { ticket, .. } | Command::Looked { ticket, .. } => Some(ticket),
+            // The file is written whatever happens here, so its results must go even now.
+            Command::Saved(id) => return self.saved(id),
         };
         if about.is_some_and(|id| !self.command_allowed(id)) {
             return;
@@ -417,7 +422,30 @@ impl Worker {
             Command::SendBack(id) => self.send_back(&id),
             Command::Merge(id, seen) => self.merge(&id, seen),
             Command::Discard(id) => self.discard(&id),
+            Command::Saved(id) => self.saved(&id),
         }
+    }
+
+    /// The person changed the folder by hand. As in `say`, nothing that was proven still is.
+    /// Checks and a merge that has not reached the person's branch stop, and the ticket settles.
+    fn saved(&mut self, id: &str) {
+        let Some(t) = self.peek(id) else { return };
+        // Git is changing the person's branch with the version that was checked. That can't stop halfway.
+        if self.live.get(id).is_some_and(|l| l.merging) || t.state == State::Merged {
+            return;
+        }
+        // Updating from the branch says "Merging"; the checks of a merge hold the version approved.
+        let merging = t.state == State::Checking
+            && (t.status == "Merging" || self.live.get(id).is_some_and(|l| !l.approved.is_empty()));
+        self.cancel_checks(id);
+        self.live(id).approved.clear();
+        if let Some(t) = self.ticket(id) {
+            t.done_when.iter_mut().for_each(|l| l.result = Outcome::NotRun);
+        }
+        if merging {
+            self.note(id, "Not merged. A file was saved");
+        }
+        self.settle(id);
     }
 
     fn command_allowed(&self, id: &str) -> bool {

@@ -223,6 +223,8 @@ pub enum Command {
     /// Allow this repo's setup commands, exactly as shown in `Workspace::trust`.
     Trust(Vec<String>),
     Discard(TicketId),
+    /// The person saved a file in the ticket's folder, so nothing proven before still is.
+    Saved(TicketId),
 }
 
 impl Ticket {
