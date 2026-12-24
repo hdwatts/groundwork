@@ -946,3 +946,190 @@ fn an_opened_file_takes_the_keys_once_it_is_there(cx: &mut TestAppContext) {
     assert_eq!(gutter, (Some(look::c(look::FLOOR)), Some(look::c(look::FLOOR))));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A ticket's terminal, running a plain `sh` in a folder of its own.
+struct Term {
+    rig: Rig,
+    id: &'static str,
+}
+
+fn terminal(cx: &mut TestAppContext, id: &'static str) -> Term {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("groundwork-terminal-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rig = start(cx, false);
+    rig.demo.edit(|ws| {
+        let t = ws.tickets.iter_mut().find(|t| t.id == id).unwrap();
+        t.place.as_mut().unwrap().path = dir.clone();
+    });
+    rig.shell.update(cx, |s, _| {
+        s.program = terminal::Program { path: "/bin/sh".into(), args: vec![] };
+    });
+    rig.settle(cx);
+    rig.click(SharedString::from(format!("ticket-{id}")), cx);
+    rig.press("cmd-4", cx);
+    let term = Term { rig, id };
+    term.wait(cx, |s| s.contains('$'));
+    term
+}
+
+impl Term {
+    fn screen(&self, cx: &mut TestAppContext) -> String {
+        let id = self.id;
+        self.rig.shell.read_with(cx, |s, _| s.terminals[id].text())
+    }
+
+    /// Waits, in real time, for the shell to print something.
+    fn wait(&self, cx: &mut TestAppContext, done: impl Fn(&str) -> bool) -> String {
+        let mut screen = String::new();
+        for _ in 0..500 {
+            cx.run_until_parked();
+            self.rig.act(cx, |window, cx| window.render_frame(cx));
+            screen = self.screen(cx);
+            if done(&screen) {
+                return screen;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the shell did not print it:\n{screen}");
+    }
+
+    fn run(&self, line: &str, cx: &mut TestAppContext) {
+        self.rig.type_text(line, cx);
+        self.rig.press("enter", cx);
+    }
+}
+
+#[gpui_kit::test]
+fn typed_text_reaches_the_shell_and_its_output_shows(cx: &mut TestAppContext) {
+    let t = terminal(cx, "footer");
+    t.run("echo hello-$((40+2))", cx);
+    t.wait(cx, |s| s.contains("hello-42"));
+    assert!(t.rig.sent().is_empty());
+}
+
+#[gpui_kit::test]
+fn escape_and_digits_go_to_the_shell(cx: &mut TestAppContext) {
+    // This ticket asks a question, so outside the terminal 1 would answer it.
+    let t = terminal(cx, "retry");
+    t.run("cat -v", cx);
+    for key in ["escape", "1", "2", "3", "4", "enter"] {
+        t.rig.press(key, cx);
+    }
+    t.wait(cx, |s| s.lines().any(|l| l == "^[1234"));
+    assert!(t.rig.sent().is_empty());
+    let (open, tab) = t.rig.shell.read_with(cx, |s, _| (s.open.clone(), s.tab));
+    assert_eq!((open.as_deref(), tab), (Some("retry"), Tab::Terminal));
+    t.rig.press("ctrl-c", cx);
+    t.run("echo done", cx);
+    t.wait(cx, |s| s.lines().any(|l| l == "done"));
+}
+
+#[gpui_kit::test]
+fn resizing_changes_the_size_the_shell_sees(cx: &mut TestAppContext) {
+    let t = terminal(cx, "footer");
+    let seen = |t: &Term, cx: &mut TestAppContext, n: usize| {
+        t.run(&format!("echo S{n}=$(stty size)"), cx);
+        let screen = t.wait(cx, |s| s.lines().any(|l| l.starts_with(&format!("S{n}="))));
+        let line = screen.lines().find(|l| l.starts_with(&format!("S{n}="))).unwrap();
+        let mut size = line.split('=').nth(1).unwrap().split(' ').map(|v| v.parse::<u16>().unwrap());
+        let (rows, cols) = (size.next().unwrap(), size.next().unwrap());
+        (cols, rows)
+    };
+    let before = seen(&t, cx, 1);
+    assert_eq!(before, t.rig.shell.read_with(cx, |s, _| s.terminals["footer"].size()));
+    cx.simulate_window_resize(t.rig.window, size(px(1000.), px(640.)));
+    t.rig.settle(cx);
+    let after = seen(&t, cx, 2);
+    assert!(after.0 < before.0 && after.1 < before.1, "{before:?} then {after:?}");
+    assert_eq!(after, t.rig.shell.read_with(cx, |s, _| s.terminals["footer"].size()));
+}
+
+fn alive(pid: i32) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[gpui_kit::test]
+fn discarding_ends_the_shell_and_what_it_started(cx: &mut TestAppContext) {
+    let t = terminal(cx, "footer");
+    t.run("sleep 1000 & echo child=$!", cx);
+    let screen = t.wait(cx, |s| s.lines().any(|l| l.starts_with("child=")));
+    let child: i32 = screen
+        .lines()
+        .find_map(|l| l.strip_prefix("child="))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let shell = t.rig.shell.read_with(cx, |s, _| s.terminals["footer"].pid());
+    assert!(alive(child) && alive(shell));
+
+    t.rig.press("cmd-2", cx);
+    t.rig.click("discard-changes", cx);
+    t.rig.click("discard-now", cx);
+    assert_eq!(t.rig.sent(), [r#"Discard("footer")"#]);
+    let gone = (0..300).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        !alive(child) && !alive(shell)
+    });
+    assert!(gone, "a process was left behind");
+}
+
+#[gpui_kit::test]
+fn sends_selected_text_to_the_message_field(cx: &mut TestAppContext) {
+    let t = terminal(cx, "retry");
+    t.run("echo quote-me", cx);
+    t.wait(cx, |s| s.lines().any(|l| l == "quote-me"));
+    assert!(!t.rig.shows("send-to-agent", cx));
+    t.rig.shell.read_with(cx, |s, _| s.terminals["retry"].select("quote-me"));
+    t.rig.settle(cx);
+    t.rig.click("send-to-agent", cx);
+    assert_eq!(t.rig.draft("retry", cx), "> quote-me\n\n");
+    assert!(t.rig.sent().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_ticket_without_a_folder_has_no_terminal(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.demo.edit(|ws| ws.tickets.iter_mut().for_each(|t| t.place = None));
+    rig.settle(cx);
+    rig.click("ticket-footer", cx);
+    rig.press("cmd-4", cx);
+    assert!(!rig.shows("terminal", cx));
+    assert!(rig.shell.read_with(cx, |s, _| s.terminals.is_empty()));
+}
+
+#[gpui_kit::test]
+fn a_shell_that_ended_by_itself_is_never_signalled_again(cx: &mut TestAppContext) {
+    let t = terminal(cx, "footer");
+    t.run("sleep 1000 & echo child=$!", cx);
+    let screen = t.wait(cx, |s| s.lines().any(|l| l.starts_with("child=")));
+    let child: i32 = screen.lines().find_map(|l| l.strip_prefix("child=")).unwrap().parse().unwrap();
+    let signals = t.rig.shell.read_with(cx, |s, _| s.terminals["footer"].signals());
+    t.run("exit 3", cx);
+    let ended = (0..300).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        t.rig.shell.read_with(cx, |s, _| s.terminals["footer"].exited()).is_some()
+    });
+    assert!(ended);
+    assert_eq!(t.rig.shell.read_with(cx, |s, _| s.terminals["footer"].exited()), Some(Some(3)));
+    // What it left behind is ended at once, and the number is given up.
+    assert!((0..300).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        !alive(child)
+    }));
+    let (sent, ours) = signals();
+    assert!(!ours);
+
+    // Ending it, restarting, discarding and quitting signal nothing more.
+    t.rig.shell.update(cx, |s, _| s.terminals.get_mut("footer").unwrap().end_now());
+    t.rig.settle(cx);
+    t.rig.click("restart-terminal", cx);
+    t.wait(cx, |s| s.contains('$'));
+    t.rig.press("cmd-2", cx);
+    t.rig.click("discard-changes", cx);
+    t.rig.click("discard-now", cx);
+    t.rig.shell.update(cx, |s, _| s.end_all_terminals());
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(signals(), (sent, false));
+}

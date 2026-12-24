@@ -111,7 +111,9 @@ fn init(cx: &mut App) {
     let anywhere = Some(KEYS);
     // The kit's fields use the same keys for editing, so bind above them too.
     let field = Some("Groundwork > Input");
-    let no_field = Some("Groundwork && !Input");
+    let no_field = Some("Groundwork && !Input && !Terminal");
+    // In a terminal every key but a command shortcut belongs to the shell.
+    let no_terminal = Some("Groundwork && !Terminal");
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-h", Hide, None),
@@ -134,13 +136,14 @@ fn init(cx: &mut App) {
         KeyBinding::new("cmd-.", Stop, field),
         KeyBinding::new("cmd-enter", Submit, anywhere),
         KeyBinding::new("cmd-enter", Submit, field),
-        KeyBinding::new("escape", Back, anywhere),
+        KeyBinding::new("escape", Back, no_terminal),
         KeyBinding::new("enter", OpenNext, no_field),
         KeyBinding::new("1", Answer(0), no_field),
         KeyBinding::new("2", Answer(1), no_field),
         KeyBinding::new("3", Answer(2), no_field),
         KeyBinding::new("4", Answer(3), no_field),
     ]);
+    terminal::bind(cx);
     menus(cx);
 }
 
@@ -293,6 +296,8 @@ pub struct Shell {
     changes: HashMap<TicketId, changes::Changes>,
     files: HashMap<TicketId, files::Files>,
     terminals: HashMap<TicketId, terminal::Terminal>,
+    /// What a terminal runs.
+    program: terminal::Program,
     /// Compares the open files with the disk while Files is on screen.
     files_poll: Option<Task<()>>,
     /// How often the app was told to quit.
@@ -386,6 +391,11 @@ impl Shell {
                 }
             }
         });
+        // No shell outlives the app.
+        let on_quit = cx.on_app_quit(|this: &mut Shell, _| {
+            this.end_all_terminals();
+            async {}
+        });
         // The window's close button asks about unsaved files too.
         let me = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -406,6 +416,7 @@ impl Shell {
             changes: HashMap::new(),
             files: HashMap::new(),
             terminals: HashMap::new(),
+            program: terminal::Program::default(),
             files_poll: None,
             #[cfg(test)]
             quits: 0,
@@ -421,7 +432,7 @@ impl Shell {
             lines: vec![],
             comment,
             _tasks: vec![listen],
-            _events: vec![on_comment],
+            _events: vec![on_comment, on_quit],
         };
         this.add_line(window, cx);
         this.add_line(window, cx);
@@ -461,6 +472,7 @@ impl Shell {
         self.drafts.retain(|id, _| !gone(id));
         self.changes.retain(|id, _| !gone(id));
         self.files.retain(|id, _| !gone(id));
+        self.end_terminals();
         if self.open.as_ref().is_some_and(gone) {
             self.show(None, window, cx);
         }
@@ -520,6 +532,9 @@ impl Shell {
         if self.open.is_some() && !self.covered() {
             self.tab = tab;
             self.focus.focus(window, cx);
+            if tab == Tab::Terminal {
+                self.focus_terminal(window, cx);
+            }
             self.refresh_changes(cx);
             self.refresh_files(window, cx);
             cx.notify();
