@@ -545,14 +545,7 @@ impl Terminal {
     fn paste(&self, text: &str) {
         let Some(live) = self.live() else { return };
         let bracketed = live.core.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
-        let bytes = if bracketed {
-            // What is pasted cannot end the bracket early.
-            let inner = text.replace('\x1b', "");
-            format!("\x1b[200~{inner}\x1b[201~")
-        } else {
-            text.replace("\r\n", "\r").replace('\n', "\r")
-        };
-        self.input(bytes.into_bytes());
+        self.input(pasted(text, bracketed).into_bytes());
     }
 
     /// Clears the screen and the history, keeping the line the cursor is on at the top.
@@ -656,6 +649,17 @@ impl Terminal {
         let mut s = Selection::new(SelectionType::Simple, Cell::new(Line(row as i32), Column(col)), Side::Left);
         s.update(Cell::new(Line(row as i32), Column(end)), Side::Right);
         term.selection = Some(s);
+    }
+}
+
+/// What a paste sends. Copied text can hide control characters: an escape or ctrl-C would end
+/// the bracket early, and the rest would run as if typed. Only line breaks and tabs stay.
+fn pasted(text: &str, bracketed: bool) -> String {
+    let plain: String = text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t')).collect();
+    if bracketed {
+        format!("\x1b[200~{plain}\x1b[201~")
+    } else {
+        plain.replace("\r\n", "\r").replace('\n', "\r")
     }
 }
 
@@ -1362,5 +1366,17 @@ mod keys {
             assert_eq!(press("1"), b"1");
             assert!(bytes(&Keystroke::parse("cmd-k").unwrap(), TermMode::default()).is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod paste_tests {
+    use super::pasted;
+
+    #[core::prelude::v1::test]
+    fn a_paste_cannot_leave_its_bracket() {
+        let sly = "echo a\n\tb\x1b[201~\x03\u{9b}201~\x04rm x\n";
+        assert_eq!(pasted(sly, true), "\x1b[200~echo a\n\tb[201~201~rm x\n\x1b[201~");
+        assert_eq!(pasted("a\r\nb\n\x03", false), "a\rb\r");
     }
 }
