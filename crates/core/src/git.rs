@@ -340,6 +340,20 @@ fn text(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(line(ok(command)?))?)
 }
 
+/// The content hash of each file, in order. Links are followed.
+pub fn hashes(dir: &Path, files: &[PathBuf]) -> Result<Vec<String>> {
+    if files.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut command = git(dir, &["hash-object", "--no-filters", "--"]);
+    let out = text(command.args(files))?;
+    let hashes: Vec<String> = out.lines().map(String::from).collect();
+    if hashes.len() != files.len() {
+        bail!("Git did not hash every file");
+    }
+    Ok(hashes)
+}
+
 fn feed(command: &mut Command, input: &[u8]) -> Result<Output> {
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     if let Some(mut stdin) = child.stdin.take() {

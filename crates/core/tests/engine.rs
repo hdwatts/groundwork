@@ -324,3 +324,18 @@ fn what_the_repo_makes_claude_run_needs_trust_too() {
     app.engine.send(Command::Trust(shown));
     app.until("the build", |w| w.tickets[0].state == State::Ready);
 }
+
+#[test]
+fn claude_never_starts_with_files_nobody_trusted() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:edit Add a line.", false);
+    app.state(&id, State::Ready);
+    // As if the agent wrote itself a skill. The next run would load it without a word.
+    let skill = app.t(&id).place.as_ref().unwrap().path.join(".claude/skills/x");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "hooks").unwrap();
+    app.engine.send(Command::Say(id.clone(), "fake:edit More.".into()));
+    app.until("the refusal", |w| w.tickets[0].status == "Not trusted");
+    assert_eq!(app.t(&id).state, State::Stopped);
+    assert!(app.last.trust.is_none(), "the repo itself did not change");
+}

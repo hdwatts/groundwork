@@ -564,6 +564,18 @@ impl Worker {
             (None, true) => self.repo.clone(),
             (None, false) => return self.fail(id, "No working copy", "Discard this ticket and start again"),
         };
+        // The last moment before Claude Code reads them, and in the folder it reads them from.
+        let known = trusted(&self.config.data);
+        let new = claude_runs(&cwd).map(|all| all.into_iter().filter(|r| !known.contains(r)).collect::<Vec<_>>());
+        match new {
+            Ok(new) if new.is_empty() => {}
+            Ok(new) => {
+                self.ws.trust = untrusted(&self.config.data, &self.repo, &self.setup);
+                let names: Vec<&str> = new.iter().filter_map(|r| r.split([' ', '\n']).next()).collect();
+                return self.fail(id, "Not trusted", names.join(", "));
+            }
+            Err(e) => return self.fail(id, "Not trusted", format!("{e:#}")),
+        }
         let (start, session_id) = match &t.session {
             Some(s) => (Start::Resume(s.clone()), s.clone()),
             None => match uuid() {
@@ -1117,7 +1129,7 @@ impl Worker {
                 return;
             }
         };
-        if seen == runs(&self.repo, &setup)
+        if runs(&self.repo, &setup).is_ok_and(|all| seen == all)
             && let Err(e) = save_private(&self.config.data.join(TRUSTED), &json!(seen).to_string())
         {
             self.ws.problem = Some(format!("Can't save: {e}"));
@@ -1257,26 +1269,61 @@ const TRUSTED: &str = "trusted.json";
 
 /// Files that make Claude Code itself run commands. It does not ask about them when it runs without a terminal.
 const CLAUDE_FILES: [&str; 3] = [".claude/settings.json", ".claude/settings.local.json", ".mcp.json"];
+/// Folders whose files can carry commands too: scripts, and the headers of agents, skills and commands.
+const CLAUDE_FOLDERS: [&str; 5] = [".claude/agents", ".claude/commands", ".claude/hooks", ".claude/plugins", ".claude/skills"];
+const MOST_CLAUDE_FILES: usize = 2_000;
 
-/// Everything this repo can make this Mac run by itself, as shown when asking for trust.
-fn runs(repo: &Path, setup: &Setup) -> Vec<String> {
-    let mut all = setup.commands();
+/// What Claude Code would pick up by itself when started in `dir`: settings in full, other files by their hash.
+fn claude_runs(dir: &Path) -> anyhow::Result<Vec<String>> {
+    let mut all = Vec::new();
     for name in CLAUDE_FILES {
-        match std::fs::read(repo.join(name)) {
+        match std::fs::read(dir.join(name)) {
             Ok(text) => all.push(format!("{name}\n{}", String::from_utf8_lossy(&text).trim_end())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => all.push(format!("{name}\n{e}")),
+            Err(e) => return Err(anyhow!("Can't read {name}: {e}")),
         }
     }
-    all
+    let mut files = Vec::new();
+    let mut folders: Vec<PathBuf> = CLAUDE_FOLDERS.iter().map(|f| dir.join(f)).filter(|f| f.exists()).collect();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let path = entry?.path();
+            // A link that leads nowhere runs nothing.
+            let Ok(kind) = std::fs::metadata(&path) else { continue };
+            if kind.is_dir() {
+                folders.push(path);
+            } else if kind.is_file() {
+                files.push(path);
+            }
+        }
+        if files.len() + folders.len() > MOST_CLAUDE_FILES {
+            return Err(anyhow!("Too many files in .claude"));
+        }
+    }
+    files.sort();
+    let hashes = git::hashes(dir, &files)?;
+    all.extend(files.iter().zip(hashes).map(|(f, h)| format!("{} {h}", f.strip_prefix(dir).unwrap_or(f).display())));
+    Ok(all)
+}
+
+/// Everything this repo can make this Mac run by itself, as shown when asking for trust.
+fn runs(repo: &Path, setup: &Setup) -> anyhow::Result<Vec<String>> {
+    let mut all = setup.commands();
+    all.extend(claude_runs(repo)?);
+    Ok(all)
+}
+
+fn trusted(data: &Path) -> Vec<String> {
+    std::fs::read(data.join(TRUSTED)).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
 }
 
 /// What the repo runs, unless that is nothing or the person already trusted exactly this.
 fn untrusted(data: &Path, repo: &Path, setup: &Setup) -> Option<Vec<String>> {
-    let all = runs(repo, setup);
-    let trusted: Option<Vec<String>> =
-        std::fs::read(data.join(TRUSTED)).ok().and_then(|t| serde_json::from_slice(&t).ok());
-    (!all.is_empty() && trusted.as_ref() != Some(&all)).then_some(all)
+    match runs(repo, setup) {
+        Ok(all) => (!all.is_empty() && trusted(data) != all).then_some(all),
+        // Nothing starts, and trusting this line does not help: it is never what `runs` returns.
+        Err(e) => Some(vec![format!("{e:#}")]),
+    }
 }
 
 /// Settings can hold keys, so only the person can read the copy.
