@@ -1,0 +1,10 @@
+[package]
+name = "s1-window"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui-kit = { version = "=1.1.0", features = ["driver"] }
+anyhow = "1"
+
+[workspace]

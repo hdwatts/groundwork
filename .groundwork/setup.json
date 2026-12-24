@@ -1,0 +1,9 @@
+{
+  "copy": [],
+  "clone": ["target", ".cargo-home"],
+  "run": [],
+  "env": { "CARGO_HOME": "{repo}/.cargo-home", "CARGO_TARGET_DIR": "{worktree}/target" },
+  "checks": ["cargo test --workspace --offline"],
+  "app": "cargo run -p groundwork --offline -- --profile {ticket}",
+  "at_once": 2
+}

@@ -1,0 +1,14 @@
+[package]
+name = "groundwork"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# Lets a script click through the real window and take screenshots.
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+anyhow.workspace = true
+gpui-kit.workspace = true
+groundwork-core.workspace = true
+serde_json.workspace = true

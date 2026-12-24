@@ -1,0 +1,5 @@
+/target*
+/.cargo-home
+/spikes/*/target
+.DS_Store
+/.claude/.cc-writes

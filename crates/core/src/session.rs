@@ -1,0 +1,1 @@
+//! Contract: docs/BUILD.md

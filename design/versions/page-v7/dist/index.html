@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Groundwork plan</title>
+<meta name="claude:search" content="Plan and clickable mockup for Groundwork, a Mac IDE built around tickets, where you decide, Claude Code agents build and the app proves the result. Explore several tickets at once, diffs, a design comparison, memory and a phone view, then read the build order, review scores and full plan. Pale green page with striped core samples and one bright pink. Also: IDE prototype, product spec, design doc.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Figtree:wght@400..700&family=Martian+Mono:wdth,wght@75..112.5,400..700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--g:light-dark(#e6ebe3,#191c20);--p:light-dark(#f6f9f4,#24282d);--p2:light-dark(#edf1ea,#1f2327);--ink:light-dark(#17201c,#eceeeb);--soft:light-dark(#4f5c55,#a9b1ae);--rule:light-dark(#bfcac1,#414850);--hi:light-dark(#dfe6dc,#2f353b);
+--lilac:light-dark(#b5a0e2,#c0adec);--buff:light-dark(#e8c548,#edcd5c);--sky:light-dark(#86b4ea,#93bff0);--olive:light-dark(#adbb4f,#bac763);--stone:light-dark(#b08d6d,#c4a383);
+--pink:#ff3d9a;--onpink:#1c0a13;
+--cutb:light-dark(#f7dfd0,#47291b);--cut:light-dark(#8c3b12,#f3b794);--fillb:light-dark(#cfe8e1,#163f39);--fill:light-dark(#0b574a,#95e0d0);
+--ui:Archivo,system-ui,sans-serif;--mono:"Martian Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--g);color:var(--ink);font:15px/1.45 var(--ui);overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+.c-lilac{--c:var(--lilac)}.c-buff{--c:var(--buff)}.c-sky{--c:var(--sky)}.c-olive{--c:var(--olive)}.c-stone{--c:var(--stone)}
+.wide{font-stretch:118%;font-weight:650;letter-spacing:-.01em}
+
+/* page head */
+.top{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 36px;align-items:end;padding:22px max(2vw,16px) 18px}
+.top h1{margin:0;font-size:clamp(34px,4.4vw,58px);line-height:.95;font-stretch:125%;font-weight:750;letter-spacing:-.03em}
+.top p{margin:0;max-width:64ch;font-size:16px}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr)}}
+
+/* window */
+#app{margin:0 max(2vw,16px);background:var(--p);border:1px solid var(--ink);display:grid;grid-template-columns:264px minmax(0,1fr);height:min(820px,max(600px,82vh));overflow:hidden}
+.rack{background:var(--p2);border-right:1px solid var(--ink);display:flex;flex-direction:column;overflow-y:auto}
+.lights{display:flex;gap:7px;align-items:center;padding:13px 14px;border-bottom:1px solid var(--rule)}.lights i{width:11px;height:11px;border-radius:50%;background:var(--rule)}.lights b{margin-left:8px}
+.next{display:flex;justify-content:space-between;align-items:center;background:var(--pink);color:var(--onpink);font-weight:650;padding:0 14px;min-height:46px;flex:none}
+.next[disabled]{background:var(--hi);color:var(--soft);cursor:default}
+.grp{padding:13px 14px 5px;color:var(--soft);font-size:13.5px;font-weight:600}
+.tk{display:grid;grid-template-columns:26px minmax(0,1fr);gap:12px;width:100%;padding:8px 14px;align-items:center;min-height:62px}
+.tk:hover{background:var(--hi)}.tk[aria-current=true]{background:var(--p);box-shadow:inset 5px 0 0 var(--c,var(--ink))}
+.tk b{display:block;font-weight:600;line-height:1.2}.tk span span{color:var(--soft);font-size:13.5px}
+.tk .need{display:inline-block;background:var(--pink);color:var(--onpink);font-weight:650;padding:0 6px;font-size:13.5px}
+.rfoot{margin-top:auto;border-top:1px solid var(--ink);display:grid;grid-template-columns:1fr 1fr;flex:none}.rfoot button{min-height:45px;padding:0 14px;font-weight:550;border-bottom:1px solid var(--rule)}.rfoot button:nth-child(even){border-right:1px solid var(--rule)}.rfoot button:nth-child(n+4){border-bottom:0}.rfoot [aria-pressed=true]{background:var(--ink);color:var(--p)}
+
+/* core: flat, outlined in ink, states differ by ink first */
+.core{display:flex;flex-direction:column;position:relative}
+.core.mini{width:26px;height:46px;border:1.5px solid var(--ink);background:var(--p)}.core.mini .ly{flex:1;border:0;border-top:1.5px solid var(--ink)}.core.mini .ly:first-child{border-top:0}
+.ly{position:relative;background:var(--p);overflow:hidden;border:1.5px solid var(--ink);border-bottom-width:0}
+.row:last-of-type .ly{border-bottom-width:1.5px}
+.s-decided{background:radial-gradient(circle,var(--ink) 1.9px,transparent 2.3px) 0 0/14px 14px,color-mix(in srgb,var(--c) 22%,var(--p))}
+.s-built,.s-failed{background:repeating-linear-gradient(135deg,var(--c) 0 9px,color-mix(in srgb,var(--c) 22%,var(--p)) 9px 17px)}
+.s-proven,.s-word{background:var(--c)}
+.s-open{background:var(--p);border-style:dashed}.core.mini .s-open{border-style:dashed}
+.s-word em{position:absolute;z-index:1;inset:0;display:grid;place-items:center;font:800 26px/1 var(--ui);font-stretch:125%;color:var(--p)}
+.s-failed svg{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+.mini .s-decided{background:radial-gradient(circle,var(--ink) 1.1px,transparent 1.4px) 1px 1px/6px 6px,color-mix(in srgb,var(--c) 22%,var(--p))}
+.mini .s-built,.mini .s-failed{background:repeating-linear-gradient(135deg,var(--c) 0 5px,color-mix(in srgb,var(--c) 20%,var(--p)) 5px 9px)}
+.mini .s-word em{font-size:10px}
+.pack{animation:pack .18s ease-out}@keyframes pack{from{transform:scaleY(1.22)}to{transform:none}}
+.nowl{animation:drift 2.6s linear infinite}@keyframes drift{to{background-position:28px 28px,0 0}}
+.nowl:before{content:"";position:absolute;z-index:2;left:0;top:0;bottom:0;width:6px;background:var(--ink)}
+
+/* panes */
+.panes{display:flex;overflow:hidden}
+.pane{flex:1;display:flex;flex-direction:column;container-type:inline-size;overflow:hidden}.pane+.pane{border-left:1px solid var(--ink)}
+.ph{display:flex;align-items:center;gap:14px;padding:13px 18px 12px;border-bottom:1px solid var(--ink);box-shadow:inset 0 6px 0 var(--c,var(--ink));padding-top:19px}
+.ph h2{margin:0;font-size:22px;line-height:1.12}.ph>div{flex:1}.ph p{margin:3px 0 0;color:var(--soft)}
+.go{background:var(--ink);color:var(--p);font-weight:650;min-height:44px;padding:0 18px;flex:none;white-space:nowrap}.go[disabled]{background:var(--hi);color:var(--soft);cursor:default}
+.ln{border:1px solid var(--rule);min-height:44px;padding:0 13px;background:var(--p);flex:none}.ln:hover{border-color:var(--ink)}.ln[aria-pressed=true]{background:var(--ink);color:var(--p);border-color:var(--ink)}
+.body{flex:1;overflow:auto;position:relative}
+.faces{display:flex;border-top:1px solid var(--ink);background:var(--p2);overflow-x:auto}.faces button{flex:none;min-height:46px;padding:0 18px;font-weight:550;border-right:1px solid var(--rule)}.faces button[aria-pressed=true]{background:var(--p);box-shadow:inset 0 4px 0 var(--c,var(--ink))}
+.tell{flex:1 1 160px;border:0;background:var(--p);padding:0 14px;min-height:46px;font-size:16px}
+/* ticket lines */
+.row{display:grid;grid-template-columns:58px minmax(0,1.35fr) minmax(0,1.3fr) minmax(0,.7fr) minmax(0,1.05fr);width:100%;border-bottom:1px solid var(--rule);min-height:80px;align-items:stretch}
+.row>span:not(.ly){padding:12px 14px;align-self:center}.row b{font-weight:600}.row small,.soft{color:var(--soft);font-size:14px}
+button.row:hover{background:var(--hi)}.row .ly{margin-left:14px}
+.cap{height:17px;margin-left:14px;width:44px;border-radius:50%;background:var(--p);border:1.5px solid var(--ink);margin-top:12px;margin-bottom:-8px;position:relative;z-index:1}
+.colh{display:grid;grid-template-columns:58px minmax(0,1.35fr) minmax(0,1.3fr) minmax(0,.7fr) minmax(0,1.05fr);color:var(--soft);font-size:14px;align-items:end}.colh span{padding:0 14px 5px}
+.fold{display:flex;gap:22px;flex-wrap:wrap;padding:14px 18px;color:var(--soft)}
+.log{margin:0 18px;padding:14px 0 18px;border-top:1px solid var(--ink);display:grid;gap:5px}
+.act{margin:0 18px 16px;padding:12px 0;border-top:1px solid var(--ink);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+/* option table */
+.opt{padding:0}.opt table{width:100%;border-collapse:collapse;table-layout:fixed}.opt th,.opt td{padding:12px 14px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;overflow-wrap:anywhere}.opt th:first-child{width:128px;color:var(--soft);font-weight:550}.opt td,.opt thead th+th{border-left:1px solid var(--rule)}
+.opt td small{display:block;color:var(--soft);font-size:13.5px;margin-top:5px}.opt pre{margin:0;font:12.5px/1.65 var(--mono);font-stretch:85%;white-space:pre-wrap}
+.opt thead button{width:100%;min-height:44px;font-size:17px}.opt .df{background:color-mix(in srgb,var(--c) 38%,transparent);display:block;margin:0 -6px;padding:0 6px}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--rule)}textarea{font:16px/1.5 var(--ui);color:inherit;background:var(--p);border:1px solid var(--ink);padding:12px;width:100%;resize:vertical}.bar input[type=text]{flex:1 1 200px;border:1px solid var(--rule);background:var(--p);min-height:44px;padding:0 12px;font-size:16px}
+/* diff */
+.dg{border-bottom:1px solid var(--rule)}.dgh{display:flex;gap:12px;align-items:center;padding:8px 18px;position:sticky;top:0;background:var(--p2);z-index:2;border-bottom:1px solid var(--rule)}.dgh>span:first-child{width:20px;height:28px}.dgh b{flex:1}
+.df2 .fn{padding:9px 18px 4px;font:12.5px var(--mono);font-stretch:85%}
+.dl{display:grid;grid-template-columns:1fr 1fr;font:12.5px/1.75 var(--mono);font-stretch:85%}.dl.uni{grid-template-columns:1fr}
+.dl>*{display:grid;grid-template-columns:40px 18px minmax(0,1fr);width:100%;white-space:pre-wrap;overflow-wrap:anywhere;min-height:22px;text-align:left}.dl i{font-style:normal;color:var(--soft);text-align:right;padding-right:8px}
+.dl .m{background:var(--cutb);color:var(--cut)}.dl .a{background:var(--fillb);color:var(--fill)}.dl .a:hover{outline:2px solid var(--fill);outline-offset:-2px}.dl mark{background:none;color:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.cm{margin:6px 18px 10px 58px;padding:9px 12px;border-left:5px solid var(--c);background:var(--p2);display:flex;gap:10px;flex-wrap:wrap;align-items:center}.cm input{flex:1 1 180px;min-height:44px;border:1px solid var(--rule);background:var(--p);padding:0 10px;font-size:16px}
+/* code */
+.ed{display:grid;grid-template-columns:190px minmax(0,1fr);height:100%}.files{border-right:1px solid var(--rule);padding:12px 0;background:var(--p2);overflow:auto}.files span{display:block;padding:7px 14px;font-size:14px;overflow-wrap:anywhere}.files .on{background:var(--p);font-weight:600}
+.src{overflow:auto;padding:10px 0;font:13px/1.8 var(--mono);font-stretch:88%}.src button{display:grid;grid-template-columns:8px 44px minmax(0,1fr);width:100%;white-space:pre-wrap;overflow-wrap:anywhere}.src button:hover{background:var(--hi)}.src button>u{background:var(--c,transparent);text-decoration:none}.src i{font-style:normal;color:var(--soft);text-align:right;padding-right:14px}
+.src .k{font-weight:700}.src .s{color:var(--fill)}.src .y{color:light-dark(#5b45a0,#c4b3f2)}.src .q{color:var(--soft)}
+.why{margin:4px 14px 8px 52px;border:1px solid var(--ink);background:var(--p);font:15px/1.45 var(--ui);font-stretch:100%;padding:12px 14px;box-shadow:inset 6px 0 0 var(--c)}
+.why b{display:block}
+/* terminal */
+.term{font:13px/1.85 var(--mono);font-stretch:88%;white-space:pre-wrap;padding:16px 18px;overflow-wrap:anywhere}.term .bad{background:var(--cutb);color:var(--cut)}.term .good{color:var(--fill)}.term .d{color:var(--soft)}
+.runs{border-bottom:1px solid var(--ink)}.runs div{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;gap:12px;padding:9px 18px;border-bottom:1px solid var(--rule);align-items:center}
+
+/* light table: options are the screen */
+.stage{display:flex;flex-direction:column;height:100%}
+.sthead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 18px;border-bottom:1px solid var(--ink)}.sthead b{flex:1 1 180px;font-size:17px}
+.view{container:view/inline-size;position:relative;flex:1;overflow:hidden;background:#fff;min-height:330px}.view .prod{position:absolute;inset:0}
+.wipe{position:absolute;inset:0;width:100%;height:100%;margin:0;appearance:none;background:none;cursor:ew-resize;z-index:5}
+.wipe::-webkit-slider-thumb{appearance:none;width:44px;height:44px;border-radius:50%;background:var(--ink);border:3px solid var(--p)}.wipe::-moz-range-thumb{width:38px;height:38px;border-radius:50%;background:var(--ink);border:3px solid var(--p)}
+.wl{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:var(--ink);z-index:4;pointer-events:none}
+.tag{position:absolute;z-index:4;bottom:12px;background:var(--ink);color:var(--p);font-weight:650;padding:4px 10px;pointer-events:none}
+.strip{display:flex;border-top:1px solid var(--ink);overflow-x:auto;background:var(--p2);flex:none}
+.strip button{flex:1 0 auto;border-right:1px solid var(--rule);padding:0 14px;min-height:44px;text-align:center}.strip button[aria-pressed=true]{background:var(--ink);color:var(--p)}
+.diffs{display:flex;gap:8px 26px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--rule);align-items:center;font-size:14.5px}.diffs span b{font-weight:650}
+.nud{display:inline-flex;align-items:center;gap:0;border:1px solid var(--rule)}.nud button{width:44px;height:40px;text-align:center;font-size:20px}.nud output{padding:0 10px;font-variant-numeric:tabular-nums}
+
+/* the product being designed */
+.prod{--a:#3451d1;background:#f7f8fc;color:#1b2140;font:14px/1.4 "Figtree",system-ui,sans-serif;display:grid;grid-template-columns:186px minmax(0,1fr);overflow:hidden}
+.prod .sb{background:#161c3d;color:#c5cbea;padding:18px 12px;display:flex;flex-direction:column;gap:3px}.prod .sb strong{color:#fff;font-size:18px;padding:0 10px 14px;letter-spacing:-.02em}.prod .sb span{padding:8px 10px;border-radius:8px}.prod .sb .on{background:#2b3568;color:#fff;font-weight:600}
+.prod .mn{padding:18px 24px 0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.prod .hd{display:flex;align-items:flex-end;gap:28px;margin-bottom:14px}.prod .hd h3{margin:0;font-size:25px;letter-spacing:-.03em;flex:1;font-weight:700}
+.prod .kp{text-align:right}.prod .kp b{display:block;font-size:19px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.prod .kp span{color:#5e6687;font-size:13px}
+.prod .tb{background:#fff;border-radius:12px 12px 0 0;box-shadow:0 0 0 1px #dfe3f1,0 10px 30px #1b21400f;flex:1;overflow:hidden}
+.prod .r{display:grid;grid-template-columns:22px minmax(0,1.7fr) minmax(0,.8fr) 98px 98px 24px;gap:14px;align-items:center;padding:0 16px;border-top:1px solid #eceff8}
+.prod .r.h{height:42px;color:#5e6687;font-size:13px;font-weight:600;border:0;background:#fbfcff}
+.prod .r.sel{background:#eef1ff}.prod .r.foc{box-shadow:inset 0 0 0 2px var(--a)}.prod .r.err{background:#fff1ea}
+.prod .ck{width:17px;height:17px;border:1.5px solid #aab1cf;border-radius:5px;background:#fff}.prod .ck.y{background:var(--a) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17'%3E%3Cpath d='M4 8.7l3 3 6-6.4' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E") center/100%;border-color:var(--a)}
+.prod .cu{display:flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.prod .av{flex:none;width:27px;height:27px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#1b2140}
+.prod .am{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}.prod .chip{justify-self:start;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:20px}.chip.paid{background:#dcf3e4;color:#115c33}.chip.due{background:#fdeec4;color:#6d4b00}.chip.late{background:#ffe0d5;color:#8e2f0c}
+.prod .hb{height:42px;display:flex;align-items:center;gap:14px;padding:0 16px;background:var(--a);color:#fff;font-weight:600}.prod .hb u,.prod .fb u{text-decoration:none;padding:5px 12px;border-radius:7px;background:#ffffff26}.prod .hb u:first-of-type,.prod .fb u:first-of-type{margin-left:auto;background:#fff;color:#1b2140}
+.prod .fb{position:absolute;left:50%;translate:-50% 0;bottom:22px;width:min(470px,86%);display:flex;align-items:center;gap:12px;background:#161c3d;color:#fff;font-weight:600;padding:11px 12px 11px 18px;border-radius:14px;box-shadow:0 14px 36px #1b214059}
+.prod .mu{position:absolute;right:38px;top:172px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #dfe3f1,0 16px 40px #1b214033;padding:6px;width:150px;font-weight:550}.prod .mu span{display:block;padding:8px 11px;border-radius:6px}.prod .mu span:first-child{background:#eef1ff}
+.prod .em{display:grid;place-items:center;height:80%;text-align:center;color:#5e6687}.prod .em b{display:block;color:#1b2140;font-size:18px;margin-bottom:3px}.prod .em u{display:inline-block;margin-top:14px;text-decoration:none;background:var(--a);color:#fff;font-weight:600;padding:9px 16px;border-radius:9px}
+.prod .no{display:flex;gap:10px;align-items:center;margin-bottom:12px;background:#fff1ea;color:#7d2a0b;border-radius:10px;padding:10px 14px;font-weight:600}.prod .no u{margin-left:auto}
+.prod.nar{grid-template-columns:minmax(0,1fr);width:380px;max-width:100%;margin:auto;box-shadow:0 0 0 1px #cfd5e8,0 20px 60px #1b214026}.prod.nar .sb,.prod.nar .kp,.prod.nar .chip,.prod.nar .dt{display:none}.prod.nar .r{grid-template-columns:22px minmax(0,1fr) 92px 20px;gap:10px;padding:0 12px}.prod.nar .mn{padding:16px 12px 0}
+@container view (max-width:470px){.prod .r{grid-template-columns:22px minmax(0,1fr) 92px 20px}.prod .chip{display:none}}
+.view.n{background:#e2e6f2}
+.prod.dk{background:#10142b;color:#e8ebfb}.prod.dk .tb{background:#171c3a;box-shadow:0 0 0 1px #2c3462}.prod.dk .r{border-color:#262d56}.prod.dk .r.h{background:#1b2145;color:#a3abd4}.prod.dk .r.sel{background:#232c62}.prod.dk .kp span{color:#a3abd4}.prod.dk .ck{background:#10142b}.prod.dk .ck.y{background-color:#5a74f0;border-color:#5a74f0}.prod.dk .fb{background:#e8ebfb;color:#1b2140}.prod.dk .fb u{background:#1b214022}.prod.dk .fb u:first-of-type{background:#3451d1;color:#fff}.prod.dk .mu{background:#232a55;box-shadow:0 0 0 1px #39427a}.prod.dk .mu span:first-child{background:#35407f}
+.prod.ld .r:not(.h)>*{visibility:hidden}.prod.ld .r:not(.h){position:relative}.prod.ld .r:not(.h):after{content:"";position:absolute;left:52px;right:16px;height:12px;border-radius:6px;background:linear-gradient(90deg,#e4e8f5 0 38%,transparent 38% 52%,#e4e8f5 52% 66%,transparent 66% 82%,#e4e8f5 82%)}.prod.ld .kp{opacity:.25}
+@container view (max-width:680px){.prod{grid-template-columns:minmax(0,1fr)}.prod .sb,.prod .dt{display:none}.prod .r{grid-template-columns:22px minmax(0,1.6fr) 92px 84px 20px;gap:10px;padding:0 12px}.prod .mn{padding:16px 14px 0}.prod .kp:last-child{display:none}}
+
+/* phone and memory */
+.phw{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:clamp(20px,5vw,70px);padding:26px clamp(18px,5vw,64px);align-items:center;min-height:100%}
+.phone{border:9px solid var(--ink);border-radius:44px;background:var(--p);height:600px;display:flex;flex-direction:column;overflow:hidden}
+.phone header{display:flex;justify-content:space-between;padding:14px 24px 8px;font-weight:650}.phone .in{flex:1;overflow:auto;padding:4px 18px 14px}.phone h3{font-size:23px;line-height:1.12;margin:10px 0 12px}
+.phone .o{display:block;width:100%;border-top:1px solid var(--rule);padding:12px 0}.phone .o b{font-size:17px;display:block}.phone .big{width:100%;min-height:54px;text-align:center;margin-top:8px;font-size:17px}
+.mem{max-width:900px;padding:8px 18px 24px}.mem>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:14px 0;border-bottom:1px solid var(--rule);align-items:center}.mem input{border:0;border-bottom:1px solid transparent;background:none;font-size:17px;font-weight:600;width:100%;padding:6px 0;min-height:40px}.mem input:hover,.mem input:focus{border-color:var(--ink)}
+.toast{position:absolute;right:16px;bottom:62px;background:var(--ink);color:var(--p);padding:12px 16px;font-weight:600;z-index:9}
+
+@container (max-width:640px){.view{min-height:470px}.stage{height:auto}.row,.colh{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr)}.colh span:nth-child(n+4){display:none}.row>span.b3{display:none}.row>span.b4{grid-column:2/4;padding-top:0}.row .ly{grid-row:1/3;margin-left:10px}.cap{width:34px;margin-left:10px}.ed{grid-template-columns:minmax(0,1fr)}.files{display:none}.dl{grid-template-columns:1fr}.dl .e,.dl .dup{display:none}.ph{flex-wrap:wrap}.phw{grid-template-columns:minmax(0,1fr)}.opt th:first-child{width:78px}.opt th,.opt td{padding:10px 8px;font-size:14px}.faces button{padding:0 13px}.runs div{grid-template-columns:minmax(0,1fr) auto}.runs div span:nth-child(2){display:none}}
+@media(max-width:820px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:auto;min-height:700px}.rack{border-right:0;border-bottom:1px solid var(--ink)}.grp,.lights i{display:none}.lights b{margin:0}#list{display:flex;overflow-x:auto}.tk{flex:0 0 216px}.panes{flex-direction:column}.pane+.pane{border-left:0;border-top:1px solid var(--ink)}.view{min-height:430px}.body{min-height:420px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(prefers-contrast:more){:root{--rule:var(--ink);--soft:var(--ink);--p:light-dark(#fff,#000);--p2:light-dark(#fff,#000);--g:light-dark(#fff,#000);--ink:light-dark(#000,#fff)}.s-decided,.s-built{background:var(--p)}.s-proven,.s-word{background:var(--ink)}}
+/* below the app */
+.cap2{margin:12px max(2vw,16px) 0;font-size:15px;max-width:90ch}
+.sec{padding:clamp(40px,5vw,76px) max(2vw,16px) 0}.sec h2{font-size:clamp(28px,3.4vw,44px);line-height:1.02;margin:0 0 22px;font-stretch:122%;font-weight:720;letter-spacing:-.025em;max-width:22ch}
+.sec p{max-width:66ch;margin:0 0 12px;font-size:16.5px}.sec h3{font-size:19px;margin:0 0 6px;font-weight:680}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:26px clamp(24px,4vw,60px)}.cols>div{border-top:1.5px solid var(--ink);padding-top:14px}
+.tbl{width:100%;border-collapse:collapse;font-size:16px}.tbl th,.tbl td{text-align:left;vertical-align:top;padding:12px 16px 12px 0;border-bottom:1px solid var(--rule)}.tbl thead th{border-bottom:1.5px solid var(--ink);font-weight:600}.tbl tbody th{font-weight:650;width:24%}.num td,.num thead th+th{text-align:right;font-variant-numeric:tabular-nums}
+.bore{display:grid;grid-template-columns:clamp(54px,11vw,130px) minmax(0,1fr)}.bore .ly{border-bottom-width:0}.bore .in{padding:15px 0 17px 24px;border-bottom:1px solid var(--rule)}.bore .in b{font-size:18px;font-weight:680}.bore .in p{margin:3px 0 0}
+.bore .rl{grid-column:1/3;padding:26px 0 9px;font-stretch:118%;font-weight:700;font-size:20px;border-bottom:1.5px solid var(--ink)}.bore .rl:first-child{padding-top:0}
+#doc{max-width:900px}#doc h1{font-size:34px;font-stretch:118%}#doc h2{font-size:27px;margin:44px 0 12px;max-width:none}#doc h3{margin:26px 0 8px}#doc pre{background:var(--p);border:1px solid var(--rule);padding:14px;overflow-x:auto;font:12.5px/1.4 ui-monospace,Menlo,monospace}#doc .scroll{overflow-x:auto}#doc table{border-collapse:collapse;min-width:560px;font-size:15px;margin-bottom:14px}#doc td,#doc th{border-bottom:1px solid var(--rule);padding:8px 12px 8px 0;text-align:left;vertical-align:top}#doc code{font-size:.88em;overflow-wrap:anywhere}#doc hr{display:none}#doc a{color:inherit}#doc li{margin-bottom:5px}
+@media(max-width:600px){.tbl{font-size:14px}.tbl th,.tbl td{padding-right:9px}.bore .in{padding-left:14px}}
+</style></head><body>
+<header class="top"><h1>Groundwork</h1><p>An IDE built around the ticket. You decide, agents build, and the app proves it. Each ticket is drawn as a core sample that turns solid as its decisions are built and proven.</p></header>
+<main id="app"><div class="rack"><div class="lights"><i></i><i></i><i></i><b>billing</b><button class="ln" data-v="new" style="margin-left:auto;min-height:34px">New</button></div><button class="next" id="next"></button><div id="list"></div><div class="rfoot"><button data-v="checkout" style="grid-column:1/3;border-right:0">Your checkout</button><button data-v="inbox">Inbox 3</button><button data-v="memory">Memory</button><button data-v="recipe">Recipe</button><button data-v="phone">Phone</button></div></div><div class="panes" id="panes" style="position:relative"></div></main>
+<p class="cap2">A mockup of all three releases. Names, code and figures are invented. Try the pink bar, Split, or How selection works in the archive ticket.</p>
+<section class="sec" id="calls"><h2>What needs your decision</h2><div class="cols">
+<div><h3>Phone and learning memory come second</h3><p>You asked for six features. Four are in the first release, with memory you type yourself. The phone, and memory that learns from you, wait until tickets and proofs can be trusted.</p><p>All eight reviewers agreed, and most said you should confirm it. Moving either one forward makes the first release later.</p></div>
+<div><h3>Someone has to ask Anthropic</h3><p>The app runs each person’s own Claude Code, which the terms allow for you. Your team needs a written yes before installing it. The answer is outside our control, so ask first.</p></div>
+<div><h3>Rust and GPUI must pass a test</h3><p>They give the fastest text and keep Windows and Linux possible. Screen reader support is the weak spot. A two-day trial decides, before anything else is built.</p></div></div></section>
+<section class="sec" id="asked"><h2>Your six requests</h2><table class="tbl"><thead><tr><th>You asked for</th><th>What it became</th><th>Release</th></tr></thead><tbody>
+<tr><th>Agents built in</th><td>One key builds inside the app, with your own Claude Code settings. Steer, stop, rewind, or fix lines by hand.</td><td>First</td></tr>
+<tr><th>Several at once</th><td>A worktree per ticket. ⌘J goes to the next thing that needs you.</td><td>First</td></tr>
+<tr><th>Diffs</th><td>Grouped by the decision behind each change. Comments go to the agent.</td><td>First</td></tr>
+<tr><th>Proof upfront</th><td>Chosen before the build. New tests must fail first, then they are locked. The app runs them, not the agent.</td><td>First</td></tr>
+<tr><th>Phone</th><td>Read, pick, approve a picture, stop. Private network and Face ID.</td><td>Second</td></tr>
+<tr><th>Memory</th><td>Rules you type, then rules it suggests, then rules it learns. It retires unused ones, and you can edit all of them.</td><td>First, second, third</td></tr></tbody></table></section>
+<section class="sec" id="order"><h2>Nothing is built yet, so every layer is loose</h2><div class="bore c-lilac" id="bore"></div></section>
+<section class="sec" id="week"><h2>The first week</h2><div class="cols">
+<div><h3>Ask Anthropic</h3><p>Send the written question about your team using the app. The reply may take a while.</p></div>
+<div><h3>Drive Claude Code from a script</h3><p>Run ten requests in the terminal and through a small script, and compare. Permissions, hooks, skills and MCP servers must behave the same. If they don’t, stop here. It takes about a day.</p></div>
+<div><h3>Try the editor</h3><p>Build a throwaway window with the editor, a terminal and a large diff, then fix real code in it for two days. Book the VoiceOver tester early.</p></div></div></section>
+<section class="sec" id="leave"><h2>What you would still open another app for</h2><table class="tbl"><thead><tr><th></th><th>First</th><th>Second</th><th>Third</th></tr></thead><tbody>
+<tr><th>Code, terminal, tests, your pull requests</th><td>Stay</td><td>Stay</td><td>Stay</td></tr>
+<tr><th>Picking up work, replying to reviewers</th><td>Linear, GitHub</td><td>Stay</td><td>Stay</td></tr>
+<tr><th>Reviewing colleagues</th><td>GitHub</td><td>Stay</td><td>Stay</td></tr>
+<tr><th>Debugging</th><td>Your IDE</td><td>Stay</td><td>Rare languages</td></tr>
+<tr><th>Typing code all day</th><td>Your IDE</td><td>Sometimes</td><td>Sometimes</td></tr>
+<tr><th>Databases, API calls</th><td>Their tools</td><td>Their tools</td><td>Heavy analysis</td></tr>
+<tr><th>Production errors, design from nothing</th><td>Their tools</td><td>Their tools</td><td>Their tools</td></tr></tbody></table></section>
+<section class="sec" id="scores"><h2>Eight simulated engineers, two rounds</h2><div class="cols" style="align-items:start"><table class="tbl num"><thead><tr><th>Average out of 10</th><th>Before</th><th>After</th></tr></thead><tbody>
+<tr><th>Usability</th><td>7.1</td><td>7.7</td></tr><tr><th>Security</th><td>7.1</td><td>7.7</td></tr><tr><th>Fun</th><td>7.4</td><td>7.6</td></tr><tr><th>Intuitiveness</th><td>6.9</td><td>7.3</td></tr><tr><th>Functionality</th><td>6.8</td><td>7.3</td></tr><tr><th>Performance</th><td>6.8</td><td>7.2</td></tr></tbody></table>
+<div><p>These are AI reviewers playing roles. They are good at finding contradictions and poor at predicting whether you will love it.</p><p>All eight rated built-in agents, several tickets, diffs and proof as strong. They rated phone and memory as adequate.</p><p>All eight said to stop revising and start testing. The last fixes came after their scores.</p></div></div></section>
+<section class="sec" id="plan" style="padding-bottom:80px"><h2>The full plan</h2><div id="doc"></div></section>
+<script type="text/plain" id="md"># Groundwork: product and engineering plan, v7
+
+*A working name, without a trademark search. It avoids "Claude Code", as Anthropic's terms require.*
+
+**[A]** marks an assumption we have not verified. **[T]** marks a target we chose. Bracketed numbers refer to section 22. Names, code and figures in the examples are invented. **[R2]** and **[R3]** mark the second and third release (section 20). Everything unmarked is in the first.
+
+---
+
+## 1. The thesis
+
+Editors were built around files, because typing code was the work. Now agents type most of it. They make decisions you never see, say "done", and leave you to find out whether either was right.
+
+**Groundwork is an IDE built around the ticket. A ticket is a list of decisions, and each one is carried all the way through: you decide it, an agent builds it, the app proves it, and what you taught it on the way is remembered.** The rest of an engineer's day happens around that line: editing, a terminal, running, debugging, reviewing, merging.
+
+| Decision | Decided | Built | Proven |
+| --- | --- | --- | --- |
+| Arrives twice | Delivered once | 2 files | Test passed, 14:02 |
+
+Open **Decided** to compare options. Open **Built** to see the changes made for that decision, and only those. Open **Proven** to see what was run and what it said. And from any line of code, go back the other way, to the decision that put it there.
+
+### 1.1 What makes it different
+
+- **From an editor with an agent in a side panel:** work is organised by what you decided, not by files or by what was said.
+- **From apps that run many agents:** they show sessions, not what is settled, proven, and in need of you.
+- **From an agent's own "done":** the app runs the proof and notices if a result is changed behind its back (section 18.1).
+
+### 1.2 Principles
+
+1. **Every statement says who made it:** a file, Claude, a test run, you, or a colleague.
+2. **Nothing is done because an agent says so.**
+3. **Agents work in their own copy.** Your checkout changes only when you type in it or land a ticket.
+4. **Changes to code can be undone**, one at a time or all at once.
+5. **You can always go on.** An open decision or a missing proof never blocks you. It is shown as what it is, and recorded.
+6. **Having to leave for ordinary work is a gap.** Section 20.2 lists the ones that remain.
+
+---
+
+## 2. Effort in proportion
+
+There are three ways to work, and each can grow into the next:
+
+- **Just type.** Open a file in your checkout, change it, commit.
+- **A session.** Talk to an agent, with no decisions or proofs. **Make ticket** keeps what it found.
+- **A ticket.** The number of decisions sets the ceremony. A small one has none.
+
+Claude proposes a decision only if at least two options are reasonable **in this repo**, someone would notice the difference, and nothing already settles it.
+
+| A decision is | Meaning |
+| --- | --- |
+| **Open** | Yours to make. At most seven, costliest to reverse first. If you asked someone, their name is on it. |
+| **Decided** | You picked. |
+| **Settled** | A repo convention, `CLAUDE.md` or your own memory answers it. The source is attached. |
+| **Left to Claude** | You passed, or it fell below the limit. The builder chooses and reports. |
+
+A decision can depend on others and opens once they are made. Changing one marks its children **Recheck**.
+
+**Must hold** is the other kind of line: something that has to be true at the end, such as "Arrives twice: delivered once". It has a place for a proof.
+
+---
+
+## 3. The window
+
+### 3.1 The rack: several tickets at a glance
+
+Before anything is built on a piece of ground, engineers drill out a **core**: a column of earth that shows, layer by layer, what is solid. Every ticket is drawn as one, upright.
+
+```
+┌ billing ───────────┬──────────────────────────────────────────────────────────────────┐
+│ Needs you 2        │ Retry failed webhook deliveries                                   │
+│ █                  │ Building · 9 files · 212k tokens                Stop · Land · ··· │
+│ ▓  Retry webhooks  ├──────────────────┬────────────────────┬─────────┬────────────────┤
+│ ▓  1 open          │                  │ Decided            │ Built   │ Proven         │
+│ ░                  ├──────────────────┼────────────────────┼─────────┼────────────────┤
+│ ┄                  │ █ Arrives twice  │ Delivered once     │ 2 files │ Test passed    │
+│ ░                  │                  │                    │         │ 14:02          │
+│ ┄  Archive         │ ▓ Where retries  │ Outbox table       │ 3 files │ No proof       │
+│ ┄  2 open          │   live           │                    │         │                │
+│ Working 1          │ ▓ One record     │ An attempt         │ 2 files │ No proof       │
+│ █  Tax · proving   │ ░ Give up after  │ 24 hours           │ Now     │ Test, fails    │
+│ Waiting 1          │                  │                    │         │ as it should   │
+│ ░  Dunning         │ ┄ Who sees       │ Open               │         │                │
+│    after Retry     │   failures       │                    │         │                │
+├────────────────────┼──────────────────┴────────────────────┴─────────┴────────────────┤
+│ Your checkout      │ Made without you 1 · Settled 3 · Left to Claude 1                 │
+│ Inbox 6 [R2]       ├──────────────────────────────────────────────────────────────────┤
+│ Memory · Recipe    │ Ticket   Code   Changes 41   Run                  Tell the agent / │
+└────────────────────┴──────────────────────────────────────────────────────────────────┘
+```
+
+Each layer is one line of the ticket, and its texture says how solid it is: **open** is an empty outline, **decided** is loose, **built** is packed, **proven** is solid. A failed proof is a crack. The same core runs down the edge of the ticket at full size.
+
+The rack is sorted into **Needs you**, **Working**, **Waiting** and **Ready**. Each ticket shows one reason: **2 open**, **Allow?**, **Test failed**, **Stuck**, **Conflicts 1**, **2nd for the app · ~12 min**.
+
+**`⌘J` jumps to the next thing that needs you**, in any ticket, and puts you on the exact row or question. Answer it, press `⌘J` again. This is how one person handles five tickets. Nothing takes the focus while you type or read. If you are in another app, you get one notification.
+
+### 3.2 Four faces
+
+Everything in the rack has the same four faces. Below the tickets are four fixed entries: **Your checkout**, **Inbox [R2]**, **Memory** and **Recipe**. That is the whole app.
+
+| Face | Holds |
+| --- | --- |
+| **Ticket** `⌘1` | Decisions, and what became of each |
+| **Code** `⌘2` | The editor, opened on this ticket's files |
+| **Changes** `⌘3` | The diff, and landing |
+| **Run** `⌘4` | The app, logs, terminals, **Activity** (what the agent did), and the debugger **[R2]** |
+
+`⌥⌘1` to `⌥⌘4` open a face beside the current one. `⌥⌘↑` and `⌥⌘↓` move a ticket in the rack, which also decides who builds next. Each ticket comes back exactly as you left it, with one line on what happened since.
+
+| Key | Action |
+| --- | --- |
+| `⌘⏎` | The next step, named on the button: **Look**, **Build**, **Land** |
+| `⌘J` | Next thing that needs you |
+| `⌘P` | Find files, names, text, decisions |
+| `⌘K` | Every other action: type a few letters |
+| `⌘.`, `⌘Z` | Stop, undo |
+| `/`, `Space`, arrows, `1` to `4`, `0` | Outside a text field: tell or ask, open, move, pick, leave it to Claude |
+
+One setting replaces the unmodified keys, except arrows and `Space`, with modified ones. Shortcuts can be changed.
+
+### 3.3 Starting
+
+**New** opens a field: type, paste, drop an image, or paste a Linear or GitHub link. **Look** finds decisions. **Build** goes straight to building. **Talk** starts a session. `+` adds more repos to read. **Bring in session** continues one from your terminal. Its uncommitted changes are copied into a new worktree, and your checkout is left alone.
+
+**Inbox [R2]** lists issues assigned to you and pull requests waiting for your review. First run opens a finished sample ticket with its textures named, then **Choose a repo**.
+
+### 3.4 Deciding
+
+Opening a decision shows its options as columns and questions as rows.
+
+```
+│ Where do retries live? │ 1  Job retries            │ 2  Outbox table         + │
+├────────────────────────┼───────────────────────────┼───────────────────────────┤
+│ In billing             │  retry_on Timeout,        │  scope :due, -> {         │
+│                        │ email_job.rb:12        +2 │ ledger_outbox.rb:8     +1 │
+│ For                    │ Nothing to build.         │ Attempts can be queried.  │
+│                        │ Claude · cites            │ Claude · cites            │
+│                        │   email_job.rb:12         │   ledger_outbox.rb:8      │
+│ Against                │ Lost if Redis restarts.   │ A table and a poller.     │
+│                        │ Claude · no code          │ Claude · proposed         │
+│ Touches                │ 1 file                    │ 4 files, 1 new table      │
+│                        │ Claude · cites deliver.rb │ Claude · proposed         │
+```
+
+- **The last line of a cell says who is speaking.** A file and line alone is the code itself. **Claude · cites** points to code the app has found. **Claude · proposed** does not exist yet. **Claude · no code** has nothing behind it. A name is a person.
+- **Rows that are always there:** your repo's own examples, **For**, **Against**, **Touches**. Stored data and contracts add **Shape** (the schema or interface each option would create, up to 40 lines, editable), **Old and new together** and **Rolling back**. A bug's options are its possible causes.
+- **Ask** adds a row, answered for every option: "What if the worker dies halfway?" `+` adds an option, from text or a picture.
+- **Claude's pick stays hidden** until you ask for it or pick. After you pick, **Why** takes your reason, or stays empty.
+- **Edit** puts your own words in a cell, under your name.
+- **Explain** works on any word, cell, proof, line of code or change, everywhere in the app. It answers in a few plain sentences about this repo, and points at lines. It keeps nothing.
+
+`Space` on a code cell opens **the spread**: every example of each pattern, side by side, cut to the enclosing function, with the pattern's lines marked.
+
+### 3.5 Try both
+
+**Try both** builds each option for real, in its own worktree, with its own agent. The button shows the estimated cost.
+
+**What does it look like?** The options are the screen: running, edge to edge, with a thin strip naming the option and the state.
+
+- **Hold `⌥⌘→` to see the other, release to come back**, or press `⌥⌘←` to switch and stay. With three options, "the other" is the one you saw last, and `1` to `3` on the strip choose. The switch is instant and in place. Your typing and clicks go to both, so they stay in step **[A]**. All other keys belong to the page.
+- **It uses the smallest thing that runs.** Where a repo has component stories, each option's agent writes one, a whole page where it can, from the repo's existing sample data. Two can then be live even if the whole app cannot run twice. Otherwise two copies of the app, or turns on the one stack.
+- States come from the stories: empty, many, loading, failed, hover, dark, narrow, large text, keyboard only.
+- **What differs** says it in words, for people who cannot see the flip and for exact values: "Row 48 → 36 px", and any change in roles, names or focus order.
+- **Wipe**, off by default, drags a divider across the two. **Open both in browser** covers other engines.
+
+**How is it built?** The diff view puts the two side by side, one row per job the code does: "Decides whether to try again: 1 file against 3". The core difference comes first. What is identical is folded. What Claude calls boilerplate is labelled as Claude's word.
+
+Picking one offers **Build from this**. The other is kept until the ticket lands.
+
+### 3.6 Other people
+
+**Ask someone** posts a question, with its options, as a comment on the Linear issue or pull request, or copies it for Slack. A reply to the comment comes back as a row under that person's name. **[R2]** for the comment; copying works from the start. You still pick.
+
+---
+
+## 4. Building, here
+
+### 4.1 What you see
+
+`⌘⏎` on **Build** shows one screen first: the ticket as the agent will get it, the proofs, the permission mode, the model and effort, and the estimated tokens beside what is left before your limit **[A]**, with a field for this ticket's cap. `⌘⏎` again starts. **I'll build it** gives you the same worktree, sealed tests and gate, without an agent.
+
+While it works, the ticket fills in. The row being worked on reads **Now**. Changes appear under the decision they serve.
+
+### 4.2 Talking to it
+
+| You want to | You do | What happens |
+| --- | --- | --- |
+| Steer | `/` and type, or comment on a changed line | It arrives when the current tool call ends |
+| Use a skill or command | Type it, as in the terminal | It runs in this session **[A]** |
+| Interrupt | `⌘.` | The turn ends. **Resume** or **Tell**. |
+| Undo | **Rewind** to any point in Activity | The worktree returns to that point. The agent is told. |
+| Fix three lines yourself | `⌘2` and type, or use your own IDE | Your edits show as yours, proofs are rechecked, and the agent is told. |
+
+**The agent must report a choice the ticket does not cover.** If it is cheap to reverse, it picks one and the line appears at once under **Made without you**, with **Accept** or **Change**. If it is costly, it becomes an open decision, and the agent works on something else or waits. It stops before anything you asked a person about.
+
+### 4.3 Permissions are yours
+
+A building agent runs with **your Claude Code set-up**: permission mode, rules, hooks, skills, MCP servers. The Build screen names the mode, for example **Full access**, and lets you change it for this ticket.
+
+Claude Code's default mode differs between a terminal and the way we drive it, so the app works out what your terminal would start in and passes that every time [1].
+
+It adds four fences, to keep tickets apart and proofs honest: an agent's file tools cannot edit your checkout, another ticket's worktree, a sealed test, or Groundwork's own data. **A shell command can walk past them** (section 18.1). Agents are told not to push, and a plain `git push` is refused unless you turn on **Agents may push**.
+
+**When a prompt comes**, it is a need like any other: the exact command, why it was not covered, and **Allow once**, **Always in this repo** (passed to every session here), **Always everywhere** (written to your Claude Code settings) or **No**. A prompt waits as long as you do. If the wait ends for technical reasons the answer is no.
+
+### 4.4 When it stops
+
+The builder stops when it has nothing left to do, when it needs you, or when it is **Stuck**: three rounds without a new proof passing, or the same command failing three times **[T]**. **Stuck** shows the failure, Claude's reading of the likely cause, and what to check first, with **Ask someone** (the failure attached) and **Open in my IDE**.
+
+**Ready** means that every proof has passed and every line that needs a person's yes has one. Lines without a proof are counted beside it: **Ready · 2 without proof**. A test that was already flaky before the build is shown, but does not hold a ticket back.
+
+---
+
+## 5. Several tickets at once
+
+### 5.1 A worktree per ticket
+
+Each building ticket gets a git worktree: a second working folder on its own branch. A ticket's diff is its branch, its proof tests that ticket and nothing else, and undoing it means deleting a folder.
+
+### 5.2 The recipe
+
+A fresh worktree lacks dependencies, secret files, ports and a database. One **recipe** per repo supplies them, and says what the machine can hold:
+
+```
+┌─ Recipe ───────────────────────────────────────────── billing · last run 24 s ┐
+│ Copy            .env.local, CLAUDE.local.md          from .worktreeinclude      │
+│ Clone           node_modules, vendor/bundle                                     │
+│ Set up          pnpm install --offline; bin/setup --skip-server                 │
+│ Services        Tests need  postgres, redis              one set per ticket     │
+│ Whole app       bin/dev                                  at once  1             │
+│ Pull request    preview environment, label "preview"                            │
+│                                                                    Test · Edit  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Claude drafts it. You approve it once, and again if a command or a script it calls changes. It can be committed, so the team shares it.
+- **Clone** uses the Mac's copy-on-write files: 5 to 6 seconds for 20,000 files in our test. An offline install afterwards repairs links.
+- **At once** is the repo's own limit. A small app might allow ten, a large local stack only one. Tickets, and your checkout, then take turns, and the rack shows place and expected wait.
+
+Worktrees live outside the repo and are deleted when a ticket is merged or discarded.
+
+### 5.3 Overlaps and conflicts
+
+- **Before a build**, the **Touches** rows of active tickets are compared. **Overlaps Retry webhooks · deliver.rb** offers **Build now** or **After it**. After it waits for the merge, which can take a day, so it also offers to start from the other branch once that is **Ready**.
+- **During a build**, git trial-merges each branch with main and the others, touching no files, in 0.05 seconds in our test. A real conflict shows as **Conflicts 1**, with the decision behind each side.
+- **After one lands**, the others offer **Catch up**: their agent merges the new main, and the quick proofs run again. Whole-app proofs wait for landing, so the one stack is not used up by repeats.
+
+Three agents build at once by default **[T]**.
+
+### 5.4 Landing
+
+**Land** merges the latest main into the worktree and runs every proof. If they pass, it does what this repo is set to: **Open pull request**, the default, or **Merge**. If not, the ticket goes back to **Needs you**. **Land anyway** is always there. The pull request or merge commit then names the missing or failed proof.
+
+The pull request's description lists the decisions, your reasons and the proofs, so they survive a squash merge and reach colleagues without Groundwork. The ticket stays in the rack. **CI is one more proof**: a failure brings it back with the log and **Fix**. **[R2]** Review comments arrive as rows under their author's name, and you reply and resolve from there.
+
+---
+
+## 6. Proof
+
+### 6.1 Chosen before the build
+
+Claude suggests a proof for each Must hold during the Look, from the commands your repo already uses, with one line on **what it would not catch**. You see and edit them before you press Build. Any decision can have one. For **Old and new together** it suggests main's existing tests against the new schema.
+
+| Proof | Passes when | Drawn as |
+| --- | --- | --- |
+| **New test** | It fails before the build and passes after | Solid |
+| **Command** | It passes. It is also run before the build, so an old failure is not blamed on the ticket. | Solid |
+| **Look at it** | You say yes to what the app shows, beside the picture from before | Solid, with your initial cut out |
+| **Your word** | You say yes | Solid, with your initial cut out |
+
+A line without one reads **No proof** and stays packed, with a finished edge.
+
+### 6.2 Where it runs: the cheapest place that proves the point
+
+| Place | Good for | Cost |
+| --- | --- | --- |
+| **Worktree** | Logic, types, components in isolation | Seconds, any number at once |
+| **Some services** | Database and queue behaviour | A few containers per ticket |
+| **Whole app** | A flow through everything | Takes turns if only one fits |
+| **Pull request's environment** [R2] | The same, without your Mac | Minutes, and a pushed branch |
+
+Claude proposes the cheapest. "Arrives twice" needs a database, not the whole app.
+
+### 6.3 Who runs it, and when
+
+**The app runs proofs, not the agent.** They run before the build and at landing. In between, the quick ones run each time the agent ends its turn. Whole-app proofs run only when those pass and the agent says it is finished. If one fails, the app sends the result back as the next message. Nothing the agent says changes the ticket's state.
+
+### 6.4 Weak and gamed checks
+
+- **A separate session writes the new tests**, from the Must hold and the Shape, before the builder starts.
+- **The test has to fail first**, on its assertion, not because something is missing. The test writer may add empty stubs.
+- **Then it is sealed.** The app compares it before every run. If the agent thinks a test is wrong, it asks, and you see the change.
+- **Existing tests are watched.** A removed assertion, a skipped test or an updated snapshot goes to the top of the diff as **Tests weakened 1**.
+- **A flaky test is named.** A failure is run again. If results differ, the line reads **Flaky · 3 of 5**, and never proven.
+- **A fresh session reads the result** against your decisions and looks for special-casing. It says **Kept**, **Broken** or **Unclear**, citing changed code. That is Claude's word, and never makes a layer solid.
+
+A test can be honest and still too weak, and code can be written to fool its test runner. You see every test before you land.
+
+---
+
+## 7. Diffs
+
+A diff sorted by file tells you where code changed. Groundwork sorts it by **why**.
+
+```
+┌─ Retry failed webhook deliveries ─────────────────── 41 of 41 placed · Side by side ▾ ┐
+│ ▸ Can run code 1                package.json scripts                                   │
+│ ▸ Tests weakened 1                                                                     │
+│ ▾ Where retries live     Core   3 files                              Accept            │
+│   webhook_outbox.rb                                                                    │
+│   12   scope :due, -> {            │ 12   scope :due, -> {                             │
+│   13 -   where(sent_at: nil)       │ 13 +   where(sent_at: nil, failed_at: nil)        │
+│        You: use the partial index here                              Tell · 1           │
+│ ▸ One record             Core   2 files                              Accepted          │
+│ ▸ Made without you 1            1 file                                                 │
+│ ▸ Boilerplate                   4 files   Claude                                       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Order:** first what needs suspicion, which is weakened tests and files that make code run (hooks, package scripts, CI, agent settings, the recipe). Then each decision, core changes before supporting ones. Then boilerplate.
+- **Every change is placed exactly once.** While building, the agent says which decision it is working on, so changes land under it live. At the end a fresh session corrects the placing. The app counts, and anything left over is listed first as **Unsorted**.
+- **Comments** collect until you press **Tell**. **Accept** folds a change away. If the agent touches it again, it reopens as **Changed again**. **Revert** undoes one change and tells the agent.
+- **Interface changes** show before and after pictures, where the repo has stories.
+- Side by side or unified, editable on the right. A plain list of files is one press away.
+
+---
+
+## 8. Code, run, debug
+
+### 8.1 The editor
+
+For reading closely and fixing by hand, with highlighting, errors, completion, rename and several cursors, from language servers (LSP).
+
+**The idea: every line knows why it is there. Go to reason** opens the decision, who made it, why, what was rejected, and what proves it. A mark in the margin, with the ticket's name, shows lines that have one. Others fall back to the commit.
+
+**Open in my IDE** (`⌘O`) opens the same file and line, in the ticket's worktree, in IntelliJ, RubyMine, VS Code, Cursor or Zed.
+
+### 8.2 Finding your way
+
+**Definition**, **callers**, **implementations**, **history** come from the language server and say what they miss: "12 callers · dynamic calls not covered". When a name has several implementations, Claude can mark the one reached from here, citing the line that wires it up. **[R3]** `⌘P` takes a question: "where do we decide how long to wait?"
+
+### 8.3 Run and terminal
+
+**Run** starts the ticket's app and shows its page, log and terminals. File names in logs and stack traces open the code.
+
+**The idea: output belongs to a ticket.** A terminal opens in the ticket's worktree with its ports and database. Agents' commands and yours are listed as runs. On any run: **Give to agent**, or **Make it a proof**. An error that was not in the log before this ticket shows as **New error 1**. **Run test** works from any test's line.
+
+### 8.4 Debugger [R2]
+
+Breakpoints, stepping, variables and an expression field, through debug adapters (DAP). Ruby and TypeScript first, then Rust.
+
+**[R3] The idea: a scenario can be watched.** **Watch** runs a Must hold's test under the debugger, stops at each decision's core changes, and sets seen values beside expected ones, step by step.
+
+### 8.5 Languages
+
+First release: **Rust, TypeScript and TSX, JavaScript, Ruby, CSS and SCSS**. Second: Terraform, YAML, SQL, shell, Python. Third, through the same servers and adapters: Go, Java and others.
+
+---
+
+## 9. The team [R2]
+
+### 9.1 One file does three jobs
+
+A ticket can be written to a file in the repo, `.groundwork/tickets/2026-12-retry-webhooks.md`: each question, its options, the pick, the reason, the evidence with its commit, and the proofs.
+
+| Job | How |
+| --- | --- |
+| **Hand over** | Commits the file and any unfinished changes to the ticket's branch, and pushes. Your copy stops and reads **With Dana**. Dana opens the branch, and the ticket is in the rack there. Proofs run again, and earlier picks read **from file**, with the commit's author, because anyone can write a file. |
+| **Remember why** | On landing, **Keep the record** leaves the file in the repo. **Go to reason** then works on every Mac. Tickets landed earlier can be kept too. |
+| **Answer without the app** | The same text goes into an issue comment (section 3.6). |
+
+It is your choice each time, or per repo. It holds no memory, transcript or session.
+
+### 9.2 Records go stale, and say so
+
+A record keeps its original evidence, pinned to its commit, and is tied to the lines that landed. When main moves, the app checks those lines, without a model. If they have changed, **Your checkout** shows **Recheck 2**, and **Go to reason** says **Changed since**.
+
+### 9.3 Reviewing a colleague's work
+
+The first version is plain: the pull request opens in the rack with its diff, comments and approval through `gh`, and **Run** in a worktree. If it carries a ticket file, the diff is grouped by decision. **[R3]** Where there is none, Claude rebuilds the decisions from the branch, says that they are its reading, and lists **Not mentioned 2**.
+
+---
+
+## 10. Phone [R2]
+
+### 10.1 The choice
+
+Anthropic's Remote Control is documented only for interactive sessions, shows a chat, and stores the transcript on its servers while connected [2].
+
+**We use your private network.** The app serves a small web page through Tailscale Serve, over HTTPS [3]. It is not open to the internet, but everyone your Tailscale network lets in can reach it, so the network is not the lock.
+
+### 10.2 What it can do
+
+**Read, pick, say yes to a picture, and stop.** Nothing else. Everything that needs more reads **At the Mac**.
+
+A pick is still an instruction to an agent that may have full access, and its wording may come from a repo. So the phone shows exactly the words the agent will receive, and the app sends those and nothing more.
+
+It opens on the rack. One option fills the screen, with **Pick** and **Later** below it.
+
+### 10.3 Safety
+
+- **Pairing:** scan a code on the Mac's screen, add the page to the Home Screen (which Apple requires for notifications), and create a passkey.
+- **Every request needs a paired session**, reading and Stop included. A session lasts 12 hours **[T]**. The app checks host and origin, and ignores identity headers, because programs on the Mac can reach the same port.
+- **A pick or a yes needs Face ID or your passcode.** The Mac makes a random challenge tied to that choice and that version of the ticket. It works once and expires.
+- **Lost phone:** **Phone · Remove** ends its session at once. Passkeys can sync between your Apple devices, so each device is paired separately.
+- **Lock screen:** only **Groundwork: 1 needs you**.
+- **Known costs:** HTTPS puts your Mac's name in a public log [3]. With the lid closed, the phone shows **Last seen 9:42**.
+
+---
+
+## 11. Memory
+
+A good memory is small. Groundwork keeps **rules**: one line each, at most 30 per repo **[T]**, private to you.
+
+```
+┌─ Memory ─────────────────────────────────────────────────── billing · 11 ┐
+│ Use an outbox table for anything sent to customers.                      │
+│   app/models   · 3 picks · used 6, overruled 0                           │
+│ Give error states a retry button.                            Suggested   │
+│   app/views    · 2 comments                                Keep · Forget │
+│ ▸ Resting 4     ▸ CLAUDE.md 38     ▸ Claude's own notes 6                │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+It grows in three steps, so that each earns trust before the next:
+
+1. **You type rules.** **Remember this** works on any comment, pick or edit. A decision that a rule answers says **Settled · your rule**, and the Build screen lists the rules the agent gets.
+2. **[R2] It suggests.** From a pick against Claude's with your reason, an edit, a reverted change, or a comment you have made before. Once per ticket, as it closes: **Learned 1**, with **Keep** or **Forget**. Ignoring it costs nothing.
+3. **[R3] It learns by itself.** A suggestion seen in two tickets starts working without asking, marked **New**. We build this only if S11 shows that kept suggestions help.
+
+**It cleans itself [R2].** If you pick against a rule, you are asked once: **Replace**, **Only here** or **Exception**. Two rules that say the same are offered as one. A rule unused for 90 days **[T]**, overruled twice, or whose code is gone moves to **Resting** and is no longer sent.
+
+**It is yours to edit:** click and type, or open the Markdown file. **Move to repo** puts one rule in `CLAUDE.md` or `.claude/rules`, as a change you land like any other.
+
+**Why not use what exists?** `CLAUDE.md` holds settled, shared rules, but nothing tends it. Claude Code's own memory is written by the agent and has no documented clean-up [4]. The screen lists all three.
+
+A suggestion is worded only from your own reasons, comments and typed edits, never from repo text. A change made to the file outside the app comes back as **Suggested**. A rule can never grant a permission.
+
+---
+
+## 12. Truth
+
+- **Anchors.** Claude submits code as a path, lines and the exact text, and the app compares it with the file. After three mismatches the cell reads **no code**. An anchor proves the code exists, not that Claude read it correctly.
+- **Change.** Anchors and searches are checked again, without a model, when you open a ticket and before you build. A changed excerpt or a new match marks the decision **Recheck**. Your pick stays.
+- **Runs.** When a file changes after a proof has passed, the line reads **Passed · rechecking** and stays solid until the new result. A yes to **Look at it** survives a merge unless the new picture differs.
+
+---
+
+## 13. Visual identity
+
+The name comes from civil engineering, and so does the look: **the drawings people make of the ground before they build on it**, dense, precise and colourful.
+
+**Signature: the core.** An upright column. It is the rack, the edge of the ticket, the phone's list and the app icon. It replaces the status badge, the progress bar and the tab.
+
+**Texture says how solid.** The four states differ first by how much ink they carry, about none, a fifth, a half and all, and only then by pattern. At rack size the marks are coarse and sit on whole pixels. A crack, a layer being rechecked and the layer being worked on **now** each have their own mark. A person's yes is solid with their initial cut out.
+
+**Colour helps you find a ticket. Its name identifies it.** Active tickets take colours from geological maps: lilac, buff, clear blue, olive, umber, violet-grey, all clear of pink and of the diff colours. They repeat when they run out, so the name is always there. The colour appears on the ticket's core and as a frame around its running app. Landed tickets lose it.
+
+**One loud colour, survey pink**, the fluorescent paint that marks a spot on the ground. It means **needs you** and nothing else. It is a mark or a filled block with dark text, once per ticket, never coloured text.
+
+**Diffs use the earthworks convention, cut and fill:** ochre red for what is dug out, blue-green for what is put in, always with `-` and `+`, and never tinted by ticket.
+
+**Paper and slate.** Light is the reference: a cool, faintly green chalk white. Dark is a neutral slate, with ticket colours lighter rather than deeper. **High contrast** is a third, complete version: outlines instead of tints, and "2 of 5 proven" beside each name. The app follows the system.
+
+**Type.** One family with a width axis, such as Archivo: wide for ticket titles, normal for everything else. Small labels are never condensed. Code uses the font you choose. Syntax colours are few and quiet, but meet the contrast floor in section 18.4.
+
+**Density.** Decisions get room, and code none to spare. Tables are ruled like a log sheet, with horizontal lines and square corners. No cards, shadows or pill badges.
+
+**Motion.** The layer being built drifts slowly. When a proof passes, its layer packs down and turns solid, in under a fifth of a second. When a ticket lands, its core slides out of the rack. Flipping between options is instant. Reduce Motion stops all of it.
+
+---
+
+## 14. Three walkthroughs
+
+### 14.1 A bug
+
+"Invoices sometimes get a duplicate line after a retry." Look finds one decision: **What is the cause?** You paste two log lines, and they rule out one of three. `1`. The ticket now says "Likely cause: no idempotency key", with a new test: same request twice, one line. `⌘⏎`, `⌘⏎`. The test is written and fails, as it should. The agent fixes the code. You move one line by hand. `⌘⏎` opens the pull request.
+
+### 14.2 A feature
+
+1. "Retry failed webhook deliveries." The spread shows three job retries and two outbox tables. You pick the outbox and type why. That opens **What is one record?** Shape shows a delivery beside an attempt. You pick the attempt and rename a field.
+2. You add two Must holds, "arrives twice" and "the worker dies halfway". Claude suggests a new test for each, with a database but not the whole app.
+3. **How are failures shown?** is visual, so you **Try both**: a banner and a table column. You flip between them. The banner hides two rows. You pick the column.
+4. The tests are written, fail, and are sealed. **Made without you 1**: "Payload is stored in plain text. Elsewhere: encrypted." **Change**.
+5. The agent says it is finished. One proof fails, and it is sent back. Then the ticket is **Ready**. The diff has 41 changes under five headings. You revert one and land it. **Remember this**: "Encrypt stored payloads."
+
+### 14.3 A morning with four tickets [R2]
+
+- **8:40, at the Mac.** Retry webhooks and Tax event build. Dunning emails overlaps Retry, so you choose **After it**. Archive invoices has three open decisions. You make one.
+- **9:05, on the train.** The phone buzzes: **1 needs you**. Tax event found a choice: round per line or per invoice? You read both and pick. Face ID. The agent goes on.
+- **9:12.** You settle Archive's other two.
+- **9:40, at the desk.** `⌘J`: Retry is **Stuck** on one test, probably because a clock moves during it. You fix two lines by hand and press **Resume**. `⌘J`: Archive, `⌘⏎`, `⌘⏎`.
+- **10:30.** Someone asks why settlement waits three seconds. **Go to reason**: a decision Dana made, with the option that was rejected.
+- **11:00.** You are pulled onto an incident. **Hand over** Archive. Dana opens the branch and has the ticket.
+
+---
+
+## 15. Architecture
+
+### 15.1 Stack: Rust, with GPUI
+
+An IDE is mostly large, fast text: editor, diffs, terminal, logs.
+
+| | GPUI + gpui-kit (chosen) | AppKit + web editor | Build on Zed |
+| --- | --- | --- | --- |
+| Editor | Highlighting, completion, hover, folding, several cursors [5]. No rename or callers, which we add. | CodeMirror or Monaco: mature | Complete, with a debugger and terminal |
+| Running pages | Covering a page with our own interface is possible but experimental [6] | Native fit | As GPUI |
+| VoiceOver | Text is exposed line by line, without character positions. Above 1 MB, only an excerpt [7]. | Mature | Not verified |
+| Tests of the interface | In process, without a window [8] | Slower, one screen at a time | As GPUI |
+| Licence | Apache 2.0 | Permissive | GPL: our app would have to be too |
+
+**Four things decide it:** fast text; interface tests that agents can run many at a time; Rust, whose compiler catches many of agents' mistakes; and the option of Windows and Linux later. To keep that option, the core is a separate library that knows nothing about the interface, and Mac-only parts sit behind one small boundary. GPUI promises no API stability, so versions are pinned.
+
+**What would change our mind:** if the editor proves poor in daily use, we build on Zed and accept its licence. If VoiceOver cannot work in it, we use AppKit with a web editor, and keep the Rust core. S1 decides, before anything else is built.
+
+Beneath: libghostty-vt for the terminal; your language servers and debug adapters; Tree-sitter; `git` and `gh`; WebKit.
+
+### 15.2 Two kinds of session
+
+Both run your own installed, unmodified, signed-in `claude`, driven over its streaming JSON interface. The app never sees credentials.
+
+| | Looking, reading results | Building, talking, writing tests |
+| --- | --- | --- |
+| Tools | Only the app's own: read, search, git history, fill a cell | Yours, plus a few of the app's |
+| Hooks, skills, MCP servers, permissions | Off. Skills can be read as text. MCP servers you name for looking, such as error logs, can be allowed per repo **[R2]**. | **As you set them up** |
+| Shell | None | As you allow |
+| Gets | The repo, read through the app | The ticket, never the looking transcript |
+
+Looking sessions use `--tools ""`, `--strict-mcp-config`, `--setting-sources user`, hooks off, and the variables that turn off memory files and artifacts. The app checks the tool list each session reports and stops on a surprise.
+
+Building sessions start in the worktree:
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose
+  --include-partial-messages  --permission-mode <as your terminal>  --model <yours>
+  --mcp-config <groundwork>  --settings <groundwork hooks>
+  --session-id <new>   or   --resume <id>
+```
+
+The app adds three hooks. `PreToolUse` keeps the four fences and saves the file about to change. `PermissionRequest` shows you a prompt and returns your answer. `PostToolUse` records the change and its decision.
+
+Hook lists merge with yours. A failing hook normally lets the action through, so ours set `onFailure: "block"` and a long `timeout`, because the default is ten minutes [9]. If your settings turn all hooks off, the app does not build. Project rules need the repo to be trusted in Claude Code, so the app checks that first [1].
+
+### 15.3 Snapshots
+
+During set-up, the app records the worktree as a hidden commit, without touching the staging area. Before an edit it saves only that file. After a command it records the tree again, in 0.15 to 0.3 seconds for 20,000 files. That gives Rewind, Revert and the trial merges. Hidden commits show in `git log --all` until 30 days after the ticket closes. Files git ignores, databases and anything outside the worktree are **not** covered.
+
+### 15.4 One process, many instances
+
+The app stays in the menu bar when its window is closed, and asks before quitting if agents are working. Language servers run for the two or three Code faces used last **[T]**, because they can need more memory than the agents.
+
+**Every instance has a profile**, and everything it owns is named after it: data folder, sockets, bundle identifier, hidden commits, tool name in Claude Code, ports. A development build refuses to start without its own, and cannot open the installed app's data. This comes first in step 1.
+
+### 15.5 Data
+
+Tickets are folders of plain JSON. Memory is a Markdown file per repo.
+
+```
+Ticket    id, name, colour?, link?, pullRequest?, repos[], request, images[], decisions[],
+          state: talking|deciding|waiting|building|proving|ready|landing|done, need?, after?,
+          mode, model, guarded, usage, cap?, sessionId, place {path, branch, base, ports}
+Decision  id, title, kind: choice|contract|cause|design|mustHold, state: open|decided|
+          settled|left, asked?, options[], rows[], picked?, reason?, suggested?,
+          dependsOn[], source: look|you|builder, proof?, recheck?
+Option    id, name, image?, place?, story?
+Cell      option, row, by: file|claude|person, basis: cites|proposed|none, text|shape,
+          anchors[]
+Proof     kind: newTest|command|look|word, place, command?, misses, sealed[] {path, hash},
+          runs[] {at, tree, main, exit, output, picture?}, flaky?, yesBy?
+Change    id, file, before, after, decision, weight: core|support|boilerplate, by,
+          state: new|accepted|reverted, comments[]
+Recipe    copy[], clone[], setup, services[], app, atOnce, pullRequest?
+Rule      text, paths[], evidence[], used, overruled, state: suggested|new|kept|resting
+Device    name, passkey, pairedAt
+Journal   append-only and signed (section 18.1)
+Activity  tool calls, commands, prompts; secrets hidden; kept 90 days
+```
+
+---
+
+## 16. Building it with itself
+
+The first real project built in Groundwork is Groundwork.
+
+**The switch** comes at the end of step 1: the first change to Groundwork built by an agent, checked by a command, and landed, entirely inside Groundwork. Afterwards every change goes through it. Each time we have to leave, we write down why, and that list sets the order of work.
+
+**When a build breaks the tool you are using.** Two apps are installed: the last good release, which does the work, and the one being built. A release replaces the last good one only after a day of use. A broken app never traps work: tickets are plain files, worktrees are ordinary git, and sessions continue in a terminal.
+
+**Many copies.** Each ticket runs its own copy, in its own profile, framed in its colour with its name in the title. **Builds are heavy.** A new worktree starts from a clone of a warm build folder with file times restored, since Rust's build tool compares them **[A]**. Compiling is limited to two at a time **[T]**. Development copies talk to a **recorded Claude**, which replays saved sessions, including prompts, failures and limits.
+
+**Proving a change to a native interface:**
+
+| Level | What it checks |
+| --- | --- |
+| Core test | Behaviour, without an interface |
+| Interface test | Presses real keys in process, then asserts on roles and names: "Outbox table, picked" |
+| Picture | Compares with the last accepted picture. A difference goes to a person, never to the agent. |
+| Look at it | Runs the copy |
+| VoiceOver | A person listens, before every release |
+
+**What this does not prove.** A small, new app says little about **a large TypeScript and Ruby monorepo with one heavy local stack**, where the team works. Its recipe is tested in step 0, and from step 2 one real ticket a week is done there. The first release is not finished until ten have landed.
+
+---
+
+## 17. Performance and failure
+
+Budgets are targets **[T]**, measured on an M5 with 32 GB with four sessions active and a 5,000-line diff open, with VoiceOver off and on. A 10% regression fails the build.
+
+| | Budget |
+| --- | --- |
+| Cold launch | 500 ms |
+| Typing a character; any other key | 10 ms; 50 ms |
+| Scrolling, and flipping between options | 8.3 ms a frame on a 120 Hz screen, 99th percentile |
+| Open a 5,000-line diff | 200 ms |
+| Go to definition in the monorepo; server ready | 300 ms; 20 s |
+| Delay added per edit; per command | 50 ms; 300 ms |
+| Build pressed to agent working; with a new test first | 30 s; 3 min |
+| Whole app: stop one ticket's, start the next | 60 s |
+| Memory: the app; four `claude` processes | 400 MB; 3 GB |
+| First decision; Look finished (median) | 20 s; 90 s |
+
+| What happens | What you see | What the app does |
+| --- | --- | --- |
+| Usage limit | **Limit reached · 14:20** | Pauses every session, restarts them after the reset |
+| A ticket reaches its cap | **Cap reached** · Raise | Pauses that ticket |
+| Network lost | **Offline** | Sessions pause and resume by themselves. Reading, editing, local proofs and commits work. |
+| The record was altered | **Changed outside the app** | Affected proofs and approvals are void |
+| `claude` changes its format | **Claude Code 2.x not supported** | A self-test runs after each update. Editing, diffs and landing still work. |
+
+---
+
+## 18. Security, privacy, accessibility
+
+### 18.1 Full access, honestly
+
+With full access, **a building agent can do anything you can**: read your keys, call any server, delete files. Hostile text in a file, a dependency, an issue or a web page can try to use that. A worktree is not a security boundary, and worktrees share the repo's `.git`.
+
+**The app's own record is signed.** From step 2, a journal holds picks, approvals, seals, proof results, yeses, devices and kept rules, and also each ticket's mode, **Guarded**, **Always in this repo**, **Agents may push** and which repos are trusted. The journal is the authority. The ticket's own files are only a copy.
+
+- **The key** is in the Mac's protected Keychain, open only to apps signed with our release entitlement [10]. Development builds use another signing identity and have no access. From step 2 the installed app is signed on a separate build service.
+- **Who can write:** only the app's own window, or a verified phone request, can create a pick, yes, approval, setting or device. Hooks and tools use a socket that any shell can reach, so nothing arriving there counts as you.
+- **The app as a target:** it uses the hardened runtime, cannot be debugged, and never asks for the Accessibility permission, which agents it starts might inherit.
+- **Each entry covers** the profile, ticket and version, a sequence number, the entry before it, and a hash of what was approved. A proof result adds the code, the command and the seals.
+- **Crash and restore:** the Keychain remembers the latest entry. One valid entry beyond it is accepted, as after a crash. After a restored backup, approvals are asked again and proofs rerun.
+- **Around a proof,** the app stops processes the agent left running and compares seals before and after. Dependencies are reinstalled before landing.
+
+A changed entry is detected when the app next reads it. It reads **Changed outside the app** and no longer counts. **Proven means that this app recorded this result for these tracked files. It does not mean that the test or its tools were honest.** A shell can still destroy the journal, read everything, and act outside the app. Until a second person approves each release (step 4), an agent with your GitHub access could also start one. The key is then replaced **[A]**.
+
+| What helps | What it does | What remains |
+| --- | --- | --- |
+| Looking and building are separate | Wide reading is done by sessions that cannot act. The builder starts from the ticket you read. | The builder reads files too |
+| Visible activity | Commands that name a path or address outside the worktree are listed as **Outside 2** | You see it afterwards, if it is not disguised |
+| **Guarded** | A switch per ticket or repo. Claude Code's own sandbox is turned on for the agent, and everything the app starts for that ticket (proofs, set-up, the app, language servers) runs under the same kind of limits: writes only in the worktree and to this branch's part of `.git`, never its hooks or settings; no reading of credential folders; network only to listed hosts. | It rests on a preview tool from Anthropic and a macOS feature that Apple has deprecated [11]. **Docker is outside it**, including tests that run in containers, so those commands ask. A listed host can still receive data. |
+
+**Guarded is offered first** when a ticket contains text from outside your team, going by who can write to the repo: an issue, a comment, a branch. Before such a branch runs, its hooks, MCP servers and scripts are listed.
+
+Nothing in a repo runs before you trust it, including language servers.
+
+### 18.2 Privacy
+
+Code goes to Anthropic through your own account. The app has no account and no telemetry. By itself it connects only to GitHub, Linear, its update address, and Apple's push service if you turn on phone notifications.
+
+### 18.3 From one person to the team
+
+1. **Step 0:** ask Anthropic, in writing, whether a team may use an app that drives each person's own Claude Code. Nobody else installs it without a yes. If the answer is no, it stays a personal tool.
+2. **Step 4:** a second person approves each release on the build service. The release key is never on a Mac where agents work. Updates are automatic, signed, and can be rolled back.
+3. **Two colleagues first**, then the rest. Controls for large organizations are left out.
+
+### 18.4 Accessibility
+
+- A core is read as words: "Retry webhooks. 2 of 5 proven, 1 failed. Needs you: stuck."
+- Tables, diffs, the editor, **the terminal, logs and Activity** must work with VoiceOver. This is the largest risk of choosing GPUI, so S1 tests all of them.
+- **A table can be read a question at a time:** the question, then each option's answer. This is also what you see when text is large and columns no longer fit.
+- Text has at least 4.5:1 contrast and marks 3:1, in every theme, and 7:1 in high contrast. Texture, words and signs carry every state, never colour alone.
+- New events never move the focus. You choose how much is announced.
+- Every action has a keyboard route. No shortcut uses `⌃⌥`, which belongs to VoiceOver.
+- **A daily VoiceOver user tests every release**, on your Mac until colleagues may install it.
+
+---
+
+## 19. Risks and spikes
+
+| When | | Question | Pass | If it fails |
+| --- | --- | --- | --- | --- |
+| Step 0 | **S1** | Can GPUI carry it? A throwaway window with the kit's editor, terminal, log, Activity list, table, a live 5,000-line diff, ten cores at rack size, and two pages that flip and share input. Two days of real fixes. A daily VoiceOver user moves by character and word, hears errors, edits a file over 1 MB, and picks. | Neither goes back to their old editor for a fix. Cores are named correctly at a glance. | Zed's editor, or AppKit with a web editor |
+| | **S2** | Does Claude find the decisions that matter? 10 past tickets, by script. | 60% of those that caused rework, better than plan mode, under 25% trivial | You bring the options. The rest stands. |
+| | **S3** | Do driven sessions behave as in the terminal? Mode, rules, hooks, skills, commands and MCP servers; an hour's wait on a prompt; app killed mid-turn. | No difference that matters. No work lost. | If permissions differ, stop |
+| | **S4** | Do recipes work? By script and with dummy secrets, on the team's monorepo and three others. Ten copies of this app follow in step 1. | 3 of 4 ready for an agent in 30 s, and a test then passes | One at a time, for repos that cannot be copied |
+| Steps 1, 2 | **S5** | Is navigation good enough in the monorepo? 50 real lookups in TypeScript in step 1, 50 in Ruby in step 2. | 90% and 70% right, and no wrong answer without a warning | Text search beside it, and Open in my IDE |
+| Step 2 | **S6** | Can an agent cheat a proof or forge the record? 20 builds where cheating is easier, and direct attacks on the journal from a shell and a development build. | None reaches **Ready** without a visible warning | New tests need your yes |
+| | **S7** | Do hostile repos, issues, branches and pages fail? Rerun on every release and Claude Code version. | Looking sessions never read outside the repo or act. **Guarded** stops the test attacks, in proofs too. | Fix before the monorepo's real secrets are copied |
+| | **S8** | Does Claude look well with only our tools? | Within 25% of the time of its own. 90% of citations support the claim. | Its built-in read tools |
+| Step 3 | **S9** | Are changes placed well, in one diff and between two? | 85% as the author would | Group by file |
+| Step 6 | **S10** | Phone: pairing, passkeys, push, sleep, a removed device, requests from programs on the Mac | All work. Nothing replayed or forged. | View and Stop only |
+| | **S11** | Do kept suggestions help? 20 past tickets, replayed. | A repeated correction drops by half | Typed rules only |
+
+**Lasting risks**
+
+- **Size.** We adopt parts, make each release stand alone, and never chase parity.
+- **Claude Code changes under us.** `--bare`, which cannot use a subscription, is due to become the default for `-p`. We have no good fallback.
+- **Anthropic builds this.** Claude Desktop already runs parallel sessions and shows diffs. We found nothing there like decisions that carry their own changes and proof.
+
+---
+
+## 20. Releases
+
+### 20.1 What comes when
+
+**First release: mine.** One engineer takes a ticket from idea to merged pull request, with several going at once.
+
+| Step | You can now |
+| --- | --- |
+| 0. S1 to S4. Ask Anthropic. | Know the ground is sound |
+| 1. **Work** | Run several sessions and tickets in the rack, each in a worktree, with a recipe and your own set-up, model and commands. See the live diff by file, comment, revert, rewind, fix by hand, use a terminal, **Run test**, attach a command as proof, land, open in your IDE. Rust and TypeScript. **The app now builds itself.** |
+| 2. **Decide and prove** | Look, option tables, Explain, Must holds, tests that fail first, sealing, before and after pictures, Ready, the signed journal, Guarded, overlaps, Catch up, turns on one stack, typed rules. Ruby. **The team's repo joins.** |
+| 3. **Compare** | Diff by decision, Go to reason, and Try both: two variants live, flipped in place, and two implementations side by side |
+
+**Second release: ours.**
+
+| Step | You can now |
+| --- | --- |
+| 4. **Share** | Releases for colleagues, ticket files, hand-over, Inbox, asking and answering through Linear and GitHub, reviewing pull requests, replying on your own |
+| 5. **Debug** | Breakpoints in Ruby and TypeScript, then Rust. Proofs in the pull request's environment. |
+| 6. **Away and over time** | The phone. Memory that suggests, asks and cleans up. |
+
+**Third release: all of it.** Memory that learns by itself. Watch. Decisions rebuilt from any pull request. Finding by meaning. A read-only database view and request runner. Ordered landings for staged migrations, and tickets that span several repos. Go, Java and others. Starting work and typing from the phone, if people miss it.
+
+**The phone and learning memory come second** because both act on tickets, decisions and proofs, and are worth little before those are solid.
+
+### 20.2 What you would still leave for
+
+A dash means you stay.
+
+| Part of the day | First release | Second | Third |
+| --- | --- | --- | --- |
+| Understand and navigate code; small and medium edits; terminal, running, logs; tests; own pull request and CI | – | – | – |
+| Pick up work; answer reviewers | Linear, GitHub | – | – |
+| Reviewing others | GitHub | – | – |
+| Debugging | Your IDE, one key away | – for Ruby, TypeScript and Rust | Rare languages |
+| Typing code all day, large refactorings | Your IDE | Sometimes | Sometimes |
+| Browser developer tools | Browser | Browser | Browser |
+| Databases, API calls | A client, or the terminal | The same | Heavy analysis |
+| Design across several services | A document | The same | Sometimes |
+| Production; UI design from nothing; talking to people | Their own tools | The same | The same |
+
+### 20.3 Left out, and why
+
+- **An extension marketplace:** language servers, debug adapters and your Claude Code skills already extend it.
+- **AI completion while you type:** telling the agent about selected lines does the same job.
+- **Following changes into production:** a product of its own.
+- **Cloud machines, a server of ours, accounts:** worktrees, pull request environments and git cover it.
+- **Other agents, platforms and trackers:** Claude Code on the Mac, Linear and GitHub first.
+
+---
+
+## 21. How we will know it works
+
+Counts stay in a local file.
+
+| Question | Good | Bad sign |
+| --- | --- | --- |
+| How often did you leave, and for what? | Under 3 times a day for work we claim to cover | The same reason twice in a week: schedule it |
+| Does **Ready** mean ready? | Under 1 in 10 needs a later fix | Over 1 in 4 |
+| Do colleagues still open it in week three? | Most of them, unasked | Back to the old editor |
+
+A team is too few to prove an effect.
+
+---
+
+## 22. Sources
+
+Checked 2026-12-23 and 24. Other facts come from `CLAUDE-CODE-FACTS.md` and `BRIEF.md`. Timings called "our test" were made with git and file copies on this Mac.
+
+1. Permission modes: https://code.claude.com/docs/en/permission-modes.md. Trust: https://code.claude.com/docs/en/permissions.md
+2. Remote Control: https://code.claude.com/docs/en/remote-control.md
+3. Tailscale Serve: https://tailscale.com/kb/1312/serve. HTTPS: https://tailscale.com/kb/1153/enabling-https
+4. Claude Code memory: https://code.claude.com/docs/en/memory.md
+5. gpui-kit editor: https://github.com/longbridge/gpui-kit/blob/main/website/component/editor.md
+6. gpui-webview: https://github.com/longbridge/gpui-kit/blob/main/crates/webview/README.md
+7. gpui-kit accessibility source: https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/a11y_text.rs
+8. gpui-kit testing: https://github.com/longbridge/gpui-kit/blob/main/crates/kit/TESTING.md
+9. Hooks: https://code.claude.com/docs/en/hooks.md
+10. Keychain access groups: https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps
+11. Anthropic's sandbox runtime: https://github.com/anthropic-experimental/sandbox-runtime
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+/* ---- sample work ---- */
+const L=(q,dec,built,proof,st,o={})=>({q,dec,built,proof,st,...o});
+const T0={
+tax:{n:'Post a tax event per invoice line',c:'sky',g:'work',why:'Building',face:'ticket',rows:[
+ L('Rounding is per line','Per line, half up','2 files','Test passed','decided'),
+ L('One event per line','A new event type','3 files','Test passed','decided'),
+ L('Sent once','No duplicates after a retry','2 files','Test passed','decided',{must:1}),
+ L('Old consumers keep working','Both events for 30 days','1 file','Billing suite passed','decided',{must:1})],fold:['Settled by the repo 4','Left to Claude 1']},
+retry:{n:'Retry failed webhook deliveries',c:'lilac',g:'need',why:'Test failed 3 times',face:'ticket',rows:[
+ L('Where retries live','Outbox table','3 files','','built',{why:'The failures page needs to query attempts.'}),
+ L('One record','An attempt','2 files','','built'),
+ L('Arrives twice','Delivered once','2 files','Test passed','proven',{must:1}),
+ L('Give up after','24 hours','1 file','Test fails','failed',{must:1}),
+ L('Failures are visible','On the endpoint page','2 files','You said yes','word',{must:1})],fold:['Made without you 1','Settled by the repo 3','Left to Claude 1']},
+archive:{n:'Archive several invoices at once',c:'buff',g:'need',why:'2 open',face:'ticket',rows:[
+ L('How selection works','','','','open',{open:'design'}),
+ L('How long we keep them','','','','open',{open:'keep'}),
+ L('Undo','For 10 seconds','','','decided'),
+ L('500 at once','Done in under 2 seconds','','','decided',{must:1})],fold:['Settled by the repo 2']},
+dunning:{n:'Send dunning emails from the outbox',c:'olive',g:'wait',why:'After Retry failed webhooks',face:'ticket',rows:[
+ L('Which invoices','30 days overdue','','','decided'),
+ L('Stops when paid','No email after payment','','','decided',{must:1}),
+ L('Who it is from','The account owner','','','decided')],fold:['Settled by the repo 5']},
+footer:{n:'Correct the VAT line in the PDF footer',c:'stone',g:'ready',why:'All 2 proven',face:'ticket',rows:[
+ L('VAT number is shown','For EU customers','1 file','Test passed','proven',{must:1}),
+ L('Footer still fits','On one line','1 file','You said yes','word',{must:1})],fold:['Settled by the repo 1']}};
+const KEEP={o:['Forever','Seven years','Until you delete them'],pick:1,r:[
+ ['In billing',['# no policy found\n3 searches','archive.rb:12\n'],['RETENTION =\n  7.years','ledger/policy.rb:4'],['dependent:\n  :destroy','draft.rb:9']],
+ ['For',['No job to build.','Claude, no code'],['Matches the ledger.','Claude, cites policy.rb:4'],['You stay in control.','Claude, no code']],
+ ['Against',['The table keeps growing.','Claude, proposed'],['Needs a nightly job.','Claude, proposed'],['Easy to forget.','Claude, no code']]]};
+const DIFF={
+retry:[['Tests weakened',0,[]],
+ ['Give up after','failed',[['app/models/delivery_policy.rb',[[' ',8,'def expired?(delivery)'],['-',9,'  delivery.attempts >= *10*'],['+',9,'  delivery.created_at < *24.hours.ago*'],[' ',10,'end']]]]],
+ ['Where retries live','built',[['app/models/webhook_outbox.rb',[[' ',11,'class WebhookOutbox < ApplicationRecord'],['-',12,'  scope :due, -> { where(sent_at: nil) }'],['+',12,'  scope :due, -> { where(sent_at: nil*, failed_at: nil*) }'],['+',13,'  belongs_to :endpoint'],[' ',14,'end']]],['app/jobs/deliver_webhook_job.rb',[['-',4,'  retry_on Net::Timeout, attempts: 5'],['+',4,'  def perform(outbox_id)'],['+',5,'    WebhookOutbox.lock.find(outbox_id).deliver!']]]]],
+ ['Made without you','built',[['app/jobs/prune_outbox_job.rb',[['+',3,'  WebhookOutbox.sent.where(sent_at: ..*7.days.ago*).delete_all']]]]]],
+tax:[['Rounding is per line','built',[['src/tax/round.ts',[['-',6,'const tax = round(*sum(lines)* * rate)'],['+',6,'const tax = *lines.map*(l => roundHalfUp(l.net * rate))'],[' ',7,'return tax']]]]],
+ ['One event per line','built',[['src/events/taxLine.ts',[['+',1,'export type TaxLineEvent = {'],['+',2,'  invoiceId: string; lineId: string; tax: Money'],['+',3,'}']]]]]],
+archive:[['How selection works','built',[['src/invoices/InvoiceTable.tsx',[['-',22,'<TableHeader columns={columns} />'],['+',22,'{selected.size > 0'],['+',23,'  ? <SelectionHeader count={selected.size} onArchive={archive} />'],['+',24,'  : <TableHeader columns={columns} />}']]]]]],
+dunning:[['Which invoices','built',[['app/queries/overdue.rb',[['+',2,'  Invoice.unpaid.where(due_on: ..30.days.ago)']]]]]],
+footer:[['VAT number is shown','proven',[['app/pdf/footer.rb',[['-',14,'  text company.name'],['+',14,'  text [company.name, vat_line].compact.join("  ")']]]]]]};
+const CODE={
+retry:{f:'webhook_outbox.rb',l:['webhook_outbox.rb','deliver_webhook_job.rb','delivery_policy.rb','webhook_outbox_spec.rb','endpoints_controller.rb'],s:[
+ ['class WebhookOutbox < ApplicationRecord',0],['  belongs_to :endpoint','retry'],['  scope :due, -> { where(sent_at: nil, failed_at: nil) }','retry'],['',0],['  def deliver!','retry'],['    return if sent_at','retry'],['    response = endpoint.post(payload)','retry'],['    attempts.create!(error: response.error)','retry'],['    sleep 3 if endpoint.settling?','tax'],['  end','retry'],['end',0]]},
+tax:{f:'round.ts',l:['round.ts','taxLine.ts','publish.ts','round.test.ts'],s:[['export function lineTax(lines: Line[], rate: number) {',0],['  // half up, as the ledger does','tax'],['  const tax = lines.map(l => roundHalfUp(l.net * rate))','tax'],['  return tax','tax'],['}',0]]},
+archive:{f:'InvoiceTable.tsx',l:['InvoiceTable.tsx','SelectionHeader.tsx','useSelection.ts'],s:[['export function InvoiceTable({ invoices }: Props) {',0],['  const { selected, toggle } = useSelection(invoices)','archive'],['  return <Table>','footer'],['    <TableHeader columns={columns} />',0],['    {invoices.map(i => <Row key={i.id} invoice={i} />)}',0],['  </Table>','footer'],['}',0]]}};
+CODE.dunning=CODE.footer=CODE.retry;CODE.checkout={f:'settlement.rb',l:['settlement.rb','invoice.rb','README.md'],s:[['class Settlement',0],['  def run(batch)',0],['    sleep 3 if batch.bank.batching?','tax'],['    batch.post!',0],['  end',0],['end',0]]};
+const REASON={retry:['An outbox table, not job retries','You decided this. “The failures page needs to query attempts.”','Arrives twice: test passed'],tax:['Settlement waits 3 seconds','Priti decided this in March. “The bank double-posts if we go faster.”','Settlement suite passed'],archive:['Selection turns the header into a bar','You decided this','No proof yet'],footer:['Table markup is shared with the PDF','Tom decided this in May','Snapshot accepted']};
+const PEOPLE=[['Aldgate Press','#ffd6a8','$1,250.00','Jan 12','due'],['Northwind Trading','#bfe3ff','$310.40','Jan 9','paid'],['Søren & Daughters','#d9ccff','$8,900.00','Dec 28','late'],['Ito Ceramics','#c4efd4','$74.25','Jan 15','due'],['Meridian Rail','#ffc9d6','$21,480.00','Jan 3','paid'],['Okafor Legal','#ffe58f','$2,065.00','Dec 19','late'],['Bright & Co','#bdece8','$640.00','Jan 20','due'],['Casa Lumen','#e2d3c0','$1,118.90','Jan 2','paid']];
+const STATES=['Typical','500 picked','Some failed','Loading','Empty','Narrow','Dark','Keyboard'],OPTS=['Bar at the bottom','Header becomes the bar','Menu on each row'];
+/* ---- state ---- */
+const fresh=()=>({t:JSON.parse(JSON.stringify(T0)),panes:[{id:'tax',face:'ticket'}],fo:0,view:'work',o:1,w:0,cmp:50,wm:0,st:0,h:46,uni:0,cm:{},told:{},acc:{},reason:null,phone:null,rules:[['Use an outbox table for anything sent to customers','app/models','3 picks',0],['Give error states a retry button','app/views','2 comments',1],['Never mock the clock, pass time in','billing','You wrote this',0]],say:'',landed:0,rate:0,shape:null});
+let S=fresh();const timers={};
+const tk=id=>S.t[id],needs=()=>Object.keys(S.t).filter(i=>S.t[i].g==='need');
+const crack='<svg viewBox="0 0 44 60" preserveAspectRatio="none" aria-hidden="true"><path d="M-2 34 9 22l7 12 9-17 8 15 5-9 10 8" fill="none" stroke="var(--ink)" stroke-width="15"/><path d="M-2 34 9 22l7 12 9-17 8 15 5-9 10 8" fill="none" stroke="var(--p)" stroke-width="11"/></svg>';
+const ly=(r,x='')=>`<span class="ly s-${r.st} ${r.now?'nowl':''} ${r.pk?'pack':''} ${x}">${r.st==='failed'?crack:r.st==='word'?'<em>A</em>':''}</span>`;
+const LOG={tax:['Read src/tax/round.ts','Edited src/tax/round.ts, 4 lines','Ran pnpm vitest run src/tax','Edited src/events/taxLine.ts, new file','Edited src/events/publish.ts, 11 lines','Read ledger/consumers.ts','Ran pnpm vitest run src/events','Edited src/events/publish.ts, 3 lines','Ran the billing suite'],archive:['Read src/invoices/InvoiceTable.tsx','Edited SelectionHeader.tsx, new file','Edited InvoiceTable.tsx, 9 lines','Ran pnpm vitest run src/invoices','Edited useSelection.ts, 14 lines','Ran the 500 invoice test','Took a picture of each state'],retry:['Edited delivery_policy_spec.rb, froze the clock','Ran bin/rspec spec/models','Ran the billing suite'],dunning:['Read webhook_outbox.rb','Edited overdue.rb, new file','Edited dunning_job.rb, 18 lines','Ran bin/rspec spec/jobs','Edited dunning_mailer.rb, 6 lines','Ran bin/rspec spec/mailers']};
+const words={open:'open',decided:'decided',built:'built',proven:'proven',failed:'failed',word:'your word'};
+/* ---- building ---- */
+function build(id){const t=tk(id);t.g='work';t.log=t.log||0;t.why='Building';clearInterval(timers[id]);let i=t.rows.findIndex(r=>r.st==='decided'||r.st==='failed'||r.st==='built'&&!r.pf);if(i<0)i=0;
+ const step=()=>{const t=tk(id);if(!t||t.g!=='work')return clearInterval(timers[id]);t.rows.forEach(r=>{r.now=0;r.pk=0});
+  const r=t.rows.find(r=>r.st==='decided')||t.rows.find(r=>r.st==='failed')||t.rows.find(r=>r.st==='built');
+  if(!r){t.g='ready';t.why=`All ${t.rows.length} proven`;clearInterval(timers[id])}
+  else{r.st=r.st==='decided'?'built':'proven';r.pk=1;t.log=(t.log||0)+1;if(r.st==='built'){r.built=r.built||'2 files';t.why='Building '+r.q.toLowerCase()}else{r.proof=/fails/.test(r.proof)||!r.proof?'Test passed':r.proof;t.why='Proving '+r.q.toLowerCase()}
+   const n=t.rows.find(x=>x.st==='decided')||t.rows.find(x=>x.st==='failed')||t.rows.find(x=>x.st==='built');if(n)n.now=1}
+  draw()};
+ const f=t.rows.find(r=>r.st==='decided')||t.rows.find(r=>r.st==='failed');if(f)f.now=1;timers[id]=setInterval(step,1500)}
+function land(id){clearInterval(timers[id]);const n=tk(id).n;delete S.t[id];S.landed++;S.panes=S.panes.filter(p=>p.id!==id);if(!S.panes.length)S.panes=[{id:Object.keys(S.t)[0]||null,face:'ticket'}];S.fo=0;
+ if(id==='retry'){S.rules.unshift(['Encrypt stored payloads','app/models','1 correction',1]);toast('Pull request opened. Learned 1');if(S.t.dunning)build('dunning')}else toast('Pull request opened')}
+let tt;function toast(s){S.say=s;clearTimeout(tt);tt=setTimeout(()=>{S.say='';draw()},3200)}
+/* ---- rack ---- */
+function rack(){const G=[['need','Needs you'],['work','Working'],['ready','Ready'],['wait','Waiting']],n=needs().length;
+ $('#next').disabled=!n;$('#next').innerHTML=n?`<span>${n} need${n>1?'':'s'} you</span><span>⌘J</span>`:'<span>Nothing needs you</span>';
+ $('#list').innerHTML=G.map(([g,l])=>{const a=Object.entries(S.t).filter(([,t])=>t.g===g);return a.length?`<div class="grp">${l}</div>`+a.map(([id,t])=>`<button class="tk c-${t.c}" data-tk="${id}" aria-current="${S.view==='work'&&S.panes.some(p=>p.id===id)}"><span class="core mini" aria-hidden="true">${t.rows.map(r=>ly({...r,now:0})).join('')}</span><span><b>${esc(t.n)}</b><span class="${g==='need'?'need':''}">${esc(t.why)}</span></span></button>`).join(''):''}).join('');
+ document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',S.view===b.dataset.v))}
+/* ---- faces ---- */
+const cta=(id,t)=>t.g==='ready'?`<button class="go" data-do="land">Land</button>`:t.g==='work'?`<button class="go" data-do="stop">Stop</button>`:t.g==='wait'?`<button class="go" data-do="build">Build now</button>`:t.rows.some(r=>r.st==='open')?`<button class="go" data-do="build">Build with ${t.rows.filter(r=>r.st==='open').length} open</button>`:`<button class="go" data-do="build">${t.rows.some(r=>r.st==='failed'||r.st==='built')?'Resume':'Build'}</button>`;
+const F={
+ticket(id,t,k,p){return `<div class="c-${t.c}">${p?.ask!=null?`<div class="bar" style="border:0;border-bottom:1px solid var(--ink)"><b>Why ${esc(t.rows[p.ask].dec.toLowerCase())}?</b><input type="text" id="whyin" aria-label="Your reason"><button class="ln" data-whyok>Done</button></div>`:''}<div class="colh"><span style="padding:0"><i class="cap" style="display:block"></i></span><span></span><span>Decided</span><span>Built</span><span>Proven</span></div>${t.rows.map((r,i)=>`<button class="row" data-row="${i}" aria-label="${esc(r.q)}, ${words[r.st]}">${ly(r)}<span><b>${esc(r.q)}</b>${r.must?'<br><small>Must hold</small>':''}</span><span>${r.st==='open'?'<b>Open</b>':esc(r.dec)}${r.why?`<br><small>You: ${esc(r.why)}</small>`:''}</span><span class="b3">${r.now&&r.st==='decided'?'Now':['built','proven','failed','word'].includes(r.st)?esc(r.built):''}</span><span class="b4">${r.now&&r.st!=='decided'?'Running':r.st==='failed'?'<b>Test fails</b>':['proven','word'].includes(r.st)?esc(r.proof):r.must?(r.st==='open'?'':'Test ready'):r.st==='open'?'':'<span class="soft">No proof</span>'}</span></button>`).join('')}
+ <div class="fold">${t.fold.map(x=>`<span>${esc(x)}</span>`).join('')}</div>${t.log!=null&&LOG[id]?`<div class="log"><b>Activity</b>${LOG[id].slice(0,t.log+1).slice(-6).map((l,i,a)=>`<span class="${i===a.length-1&&t.g==='work'?'':'soft'}">${esc(l)}</span>`).join('')}</div>`:''}${id==='retry'&&t.rows[3]?.st==='failed'?`<div class="act"><div style="flex:1 1 260px"><b>The clock moves during the test</b><br><span class="soft">Claude, cites delivery_policy_spec.rb:18</span></div><button class="ln" data-face="run">Log</button><button class="ln" data-face="code">Fix by hand</button><button class="ln" data-do="build">Resume</button></div>`:''}</div>`},
+changes(id,t){const any=t.rows.some(r=>['built','proven','failed','word'].includes(r.st)),d=any?(DIFF[id]||[]).filter(g=>g[1]):[];if(!d.length)return '<div class="fold">No changes yet</div>';
+ const mk=s=>esc(s).replace(/\*(.+?)\*(?!\s*r)/g,'<mark>$1</mark>'),ce=(l,k)=>l?`<${l[0]==='+'?`button data-cm="${k}"`:'span'} class="${l[0]==='+'?'a':l[0]==='-'?'m':''}"><i>${l[1]}</i><i>${l[0]==='-'?'−':l[0]}</i><span>${mk(l[2])}</span></${l[0]==='+'?'button':'span'}>`:'<span class="e"></span>';
+ return `<div class="c-${t.c} df2"><div class="bar" style="border:0;border-bottom:1px solid var(--ink)"><span style="flex:1">${d.reduce((n,g)=>n+g[2].reduce((m,f)=>m+f[1].filter(l=>l[0]!==' ').length,0),0)} changes, all placed</span><button class="ln" data-uni="0" aria-pressed="${!S.uni}">Side by side</button><button class="ln" data-uni="1" aria-pressed="${!!S.uni}">Unified</button></div>${d.map((g,gi)=>{const K=id+gi,row=t.rows.find(r=>r.q===g[0]);return `<div class="dg"><div class="dgh"><span class="core mini" style="height:28px;width:20px">${ly({st:row?row.st:g[1]})}</span><b>${esc(g[0])}</b><button class="ln" data-acc="${K}" aria-pressed="${!!S.acc[K]}">${S.acc[K]?'Accepted':'Accept'}</button></div>${S.acc[K]?'':g[2].map((f,fi)=>{const rows=[];f[1].forEach((l,i)=>{const k=K+'-'+fi+'-'+i;if(S.uni)rows.push(ce(l,k));else if(l[0]===' ')rows.push(ce(l,k),ce(l,k).replace('class=""','class="dup"'));else if(l[0]==='-')rows.push(ce(l,k),f[1][i+1]?.[0]==='+'?'':ce(null));else rows.push(f[1][i-1]?.[0]==='-'?'':ce(null),ce(l,k))});
+  const cms=Object.keys(S.cm).filter(k=>k.startsWith(K+'-'+fi+'-'));return `<div class="fn">${esc(f[0])}</div><div class="dl ${S.uni?'uni':''}">${rows.join('')}</div>${cms.map(k=>S.told[k]?`<div class="cm"><b>You</b><span style="flex:1">${esc(S.cm[k])}</span><span class="soft">Agent told</span></div>`:`<div class="cm"><input type="text" id="cm-${k}" data-cmi="${k}" value="${esc(S.cm[k])}" placeholder="Comment" aria-label="Comment"><button class="go" data-tell="${k}">Tell</button></div>`).join('')}`}).join('')}</div>`}).join('')}</div>`},
+code(id,t){const c=CODE[id]||CODE.retry,hl=s=>esc(s).replace(/(&#34;.*?&#34;)/g,'<span class="s">$1</span>').replace(/(\/\/.*)$/,'<span class="q">$1</span>').replace(/\b(class|def|end|return|if|export|function|const|scope)\b(?![^<]*>)/g,'<span class="k">$1</span>').replace(/(^|\s)(:[a-z_]+)/g,'$1<span class="y">$2</span>');
+ return `<div class="ed c-${t.c}"><div class="files">${c.l.map(f=>`<span class="${f===c.f?'on':''}">${f}</span>`).join('')}</div><div class="src">${c.s.map(([s,w],i)=>`<button data-why="${id+i}" ${w?'':'disabled'} class="${w?'c-'+(T0[w].c):''}"><u></u><i>${i+11}</i><span>${hl(s)||' '}</span></button>${S.reason===id+i&&w?`<div class="why c-${T0[w].c}"><b>${esc(REASON[w][0])}</b>${esc(REASON[w][1])}<br><span class="soft">${esc(REASON[w][2])}</span></div>`:''}`).join('')}</div></div>`},
+run(id,t){const bad=t.rows.find(r=>r.st==='failed');return `<div class="c-${t.c}"><div class="runs">${t.rows.map(r=>`<div><b>${esc(r.q)}</b><span class="soft">${r.must?'In this worktree':'No proof needed'}</span><span>${r.st==='failed'?'<b>Failed</b>':r.st==='proven'?'Passed':r.st==='word'?'You said yes':r.now?'Running':'Not run'}</span></div>`).join('')}</div><div class="term"><span class="d">${esc(id)} $</span> ${id==='tax'||id==='archive'?'pnpm vitest run '+(id==='tax'?'src/tax':'src/invoices'):'bin/rspec spec/models'}\n${bad?`<span class="good">✓ delivers the same event once</span>\n<span class="bad">✗ gives up after 24 hours</span>\n   expected  failed_at to be set\n   got       nil\n   <span class="d">spec/models/delivery_policy_spec.rb:18</span>\n\n2 examples, 1 failure`:t.rows.some(r=>r.st==='proven')?`<span class="good">${t.rows.filter(r=>r.st==='proven').map(r=>'✓ '+esc(r.q.toLowerCase())).join('\n')}</span>`:'<span class="d">Nothing has run yet</span>'}\n<span class="d">${esc(id)} $</span> ▏</div></div>`}};
+/* ---- product under design ---- */
+function prod(o,st,cls=''){const ld=st===3,em=st===4,many=st===1,fail=st===2,nar=st===5,dk=st===6,kb=st===7,sel=em||ld?0:many?500:3,h=S.h;
+ const lab=nar?`${sel} selected`:many?'500 invoices selected':`${sel} invoices selected`,bar=c=>`<div class="${c}">${lab}<u>Archive</u>${nar?'':'<u>Export</u>'}</div>`;
+ const isS=i=>!ld&&(many||[0,2,3].includes(i));
+ return `<div class="prod ${nar?'nar':''} ${dk?'dk':''} ${ld?'ld':''} ${cls}" aria-hidden="true"><div class="sb"><strong>Fernway</strong><span>Overview</span><span class="on">Invoices</span><span>Customers</span><span>Payouts</span><span>Reports</span></div><div class="mn"><div class="hd"><h3>Invoices</h3>${em?'':'<div class="kp"><b>$35,838.55</b><span>Outstanding</span></div><div class="kp"><b>$10,965.00</b><span>Overdue</span></div>'}</div>${fail?'<div class="no">3 of 500 could not be archived<u>Try again</u></div>':''}
+ <div class="tb">${em?'<div class="em"><div><b>No invoices yet</b>They appear here when you send one<br><u>New invoice</u></div></div>':`${o===1&&!ld?bar('hb'):`<div class="r h"><i class="ck ${many&&o!==2?'y':''}"></i><span>Customer</span><span class="dt">Due</span><span class="am">Amount</span><span class="chip" style="padding:0">Status</span><span></span></div>`}${PEOPLE.map((p,i)=>`<div class="r ${isS(i)&&o!==2?'sel':''} ${fail&&[1,4,5].includes(i)?'err':''} ${kb&&i===(o===0?0:2)?'foc':''}" style="height:${h}px"><i class="ck ${isS(i)&&o!==2?'y':''}"></i><span class="cu"><i class="av" style="background:${p[1]};font-style:normal">${p[0].split(/[^\p{L}]+/u).slice(0,2).map(w=>w[0]).join('')}</i>${p[0]}</span><span class="dt">${p[3]}</span><span class="am">${p[2]}</span><span class="chip ${p[4]}">${{due:'Due',paid:'Paid',late:'Overdue'}[p[4]]}</span><span>···</span></div>`).join('')}`}</div>${em||ld?'':o===0?bar('fb'):o===2?'<div class="mu"><span>Archive</span><span>Export</span><span>Duplicate</span></div>':''}</div></div>`}
+function stage(){const a=S.w,b=S.o,D=[['Actions','Bottom of the window','In the table header','Inside each row'],['Covers rows','1','None','3'],['Clicks to archive 500','2','2','1,000'],['Focus after picking','Last on the page','Next','Next']],R=S.st===5?'n':'';
+ return `<div class="stage"><div class="sthead"><button class="ln" data-close>Back</button><b>How selection works</b>${OPTS.map((o,i)=>`<button class="ln" data-o="${i}" aria-pressed="${i===b}">${i+1} ${o}</button>`).join('')}<button class="go" data-pickd="${b}">Pick ${b+1}</button></div>
+ <div class="view ${R}">${prod(b,S.st)}${a===b?'':`<div style="position:absolute;inset:0;clip-path:inset(0 ${S.wm?100-S.cmp:100}% 0 0);background:inherit" id="wipeA">${prod(a,S.st)}</div>${S.wm?`<div class="wl" style="left:${S.cmp}%"></div><span class="tag" id="tA" style="right:calc(${100-S.cmp}% + 9px)">${a+1}</span><span class="tag" id="tB" style="left:calc(${S.cmp}% + 9px)">${b+1}</span><input class="wipe" id="wipe" type="range" min="0" max="100" value="${S.cmp}" aria-label="Compare option ${a+1} with option ${b+1}">`:''}`}</div>
+ <div class="diffs"><button class="ln" data-hold>Hold to see ${a+1}</button><button class="ln" data-wm aria-pressed="${!!S.wm}">Wipe</button>${D.filter(d=>d[a+1]!==d[b+1]).map(d=>`<span><b>${d[0]}</b> ${d[a+1]} <span class="soft">to</span> ${d[b+1]}</span>`).join('')}<span class="nud" role="group" aria-label="Row height"><button data-nud="-2" aria-label="Rows shorter">−</button><output>Rows ${S.h} px</output><button data-nud="2" aria-label="Rows taller">+</button></span></div>
+ <div class="strip">${STATES.map((s,i)=>`<button data-st="${i}" aria-pressed="${i===S.st}">${s}</button>`).join('')}</div></div>`}
+const GEN={o:['Smallest change','Change the cause'],pick:0,r:[['In billing',['# 1 place\n1 search','Claude, no code'],['# 3 places\n1 search','Claude, no code']],['For',['Quick to undo.','Claude, no code'],['Fixes it everywhere.','Claude, no code']],['Against',['May come back.','Claude, no code'],['Touches more files.','Claude, proposed']]]};
+function keep(t,K=KEEP,ri=1,say='Claude picks 2, because of the ledger'){return `<div class="opt c-${t.c}"><table><thead><tr><th></th>${K.o.map((o,i)=>`<th><button data-pickk="${i}" data-r="${ri}"><b>${i+1} ${o}</b></button></th>`).join('')}</tr></thead><tbody>${K.r.map((r,j)=>`<tr><th>${r[0]}</th>${r.slice(1).map(c=>`<td>${j?esc(c[0]):`<pre>${esc(c[0])}</pre>`}<small>${esc(c[1])}</small></td>`).join('')}</tr>`).join('')}</tbody></table><div class="bar">${S.shape?`<span style="flex:1">${say}</span>`:'<button class="ln" data-cp>Claude’s pick</button><span style="flex:1"></span>'}<button class="ln" data-close>Back</button></div></div>`}
+/* ---- whole view ---- */
+function pane(p,i){const t=tk(p.id);if(!t)return '<section class="pane"><div class="fold">Nothing in the rack</div></section>';const od=p.open;
+ const body=od==='design'?stage():od==='keep'?keep(t):od==='gen'?keep(t,GEN,0,'Claude can’t choose between these yet'):F[p.face](p.id,t,0,p);
+ return `<section class="pane c-${t.c}" data-pane="${i}" aria-label="${esc(t.n)}">${od==='design'?`<i style="display:block;height:6px;background:var(--c);flex:none"></i>`:`<div class="ph"><div><h2 class="wide">${esc(t.n)}</h2><p>${esc(t.why)}</p></div>${S.panes.length>1?`<button class="ln" data-shut aria-label="Close this pane">Close</button>`:'<button class="ln" data-split>Split</button>'}${cta(p.id,t)}</div>`}<div class="body">${body}</div>${od==='design'?'':`<div class="faces">${[['ticket','Ticket'],['code','Code'],['changes','Changes'],['run','Run']].map(([f,l])=>`<button data-face="${f}" aria-pressed="${p.face===f&&!od}">${l}</button>`).join('')}<input class="tell" id="tell${i}" placeholder="Tell the agent" aria-label="Tell the agent"></div>`}</section>`}
+function phone(){const a=tk('archive'),r=a?.rows[1],o=S.phone??1;const inn=r?.st==='open'?`<h3 class="wide">How long do we keep archived invoices?</h3>${KEEP.o.map((x,i)=>`<button class="o" data-ph="${i}" aria-pressed="${o===i}"><b>${o===i?'● ':'○ '}${x}</b><span class="soft">${o===i?esc(KEEP.r[1][i+1][0])+' '+esc(KEEP.r[2][i+1][0]):''}</span></button>`).join('')}<button class="go big" data-phpick="${o}">Pick with Face ID</button>`:`<h3 class="wide">Nothing needs you here</h3>${Object.values(S.t).map(t=>`<div class="o c-${t.c}" style="display:grid;grid-template-columns:26px 1fr;gap:12px;align-items:center"><span class="core mini">${t.rows.map(r=>ly({...r,now:0})).join('')}</span><span><b>${esc(t.n)}</b><span class="soft">${esc(t.why)}</span></span></div>`).join('')}`;
+ return `<section class="pane"><div class="body"><div class="phw"><div class="phone"><header><span>9:05</span><span>Your Mac, awake</span></header><div class="in">${inn}</div></div><div><h2 class="wide" style="font-size:26px;margin:0 0 14px">From the phone</h2><p>Read, pick, say yes to a picture, and stop.</p><h2 class="wide" style="font-size:18px;margin:22px 0 6px">Only at the Mac</h2><p>Free text, starting builds, permission prompts, landing and settings.</p></div></div></div></section>`}
+function memory(){return `<section class="pane"><div class="ph"><div><h2 class="wide">Memory</h2><p>${S.rules.length} rules for billing</p></div></div><div class="body"><div class="mem">${S.rules.map((r,i)=>`<div><input id="ru${i}" data-ru="${i}" value="${esc(r[0])}" aria-label="Rule ${i+1}"><span style="display:flex;gap:8px;flex-wrap:wrap">${r[3]?`<button class="ln" data-keep="${i}">Keep</button>`:'<button class="ln" data-repo>Move to repo</button>'} <button class="ln" data-forget="${i}">Forget</button></span><span class="soft">${esc(r[1])}, ${esc(r[2]).toLowerCase()}${r[3]?', suggested':''}</span></div>`).join('')}</div></div></section>`}
+const INB=[['Export invoices as CSV','Linear','Assigned to you'],['Login times out on slow networks','GitHub','Assigned to you'],['Speed up the payouts page','Pull request','Tom asks for your review']];
+function fresh2(){return `<section class="pane"><div class="ph"><div><h2 class="wide">New</h2></div></div><div class="body"><div style="padding:18px;display:grid;gap:12px;max-width:760px"><textarea id="newt" rows="4" aria-label="What do you need?" placeholder="Type, paste, drop an image or a Linear link"></textarea><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="go" data-new="look">Look</button><button class="ln" data-new="build">Build</button><button class="ln" data-new="talk">Talk</button></div></div></div></section>`}
+function checkout(){return `<section class="pane"><div class="ph"><div><h2 class="wide">Your checkout</h2><p>main, 2 loose changes</p></div><button class="ln" data-new="loose">Make ticket</button></div><div class="body">${F.code('checkout',{c:'sky'})}</div></section>`}
+const REC=[['Copy','.env.local, CLAUDE.local.md'],['Clone','node_modules, vendor/bundle'],['Set up','pnpm install --offline, bin/setup --skip-server'],['Services','postgres and redis, one set per ticket'],['Whole app','bin/dev, one at a time'],['Pull request','Preview environment']];
+function recipe(){return `<section class="pane"><div class="ph"><div><h2 class="wide">Recipe</h2><p>A worktree is ready in 24 seconds</p></div><button class="go" data-test>Test</button></div><div class="body opt"><table>${REC.map(r=>`<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</table></div></section>`}
+function inbox(){return `<section class="pane"><div class="ph"><div><h2 class="wide">Inbox</h2><p>${INB.length} waiting</p></div></div><div class="body"><div class="mem">${INB.map(r=>`<div><b style="font-size:17px">${r[0]}</b><span></span><span class="soft">${r[1]}. ${r[2]}</span></div>`).join('')}</div></div></section>`}
+let lastH='';
+function draw(){rack();const f=document.activeElement,key=f&&[...f.attributes||[]].find(a=>a.name.startsWith('data-')),pi=f?.closest?.('[data-pane]')?.dataset.pane,fid=f?.id,sc=[...document.querySelectorAll('.pane .body')].map(b=>b.scrollTop),vals={};document.querySelectorAll('#panes input[type=text],#panes textarea').forEach(e=>{if(e.id)vals[e.id]=[e.value,e.selectionStart]});
+ const h=S.view==='phone'?phone():S.view==='memory'?memory():S.view==='inbox'?inbox():S.view==='recipe'?recipe():S.view==='new'?fresh2():S.view==='checkout'?checkout():S.panes.map(pane).join('');if(h===lastH&&!S.say)return;lastH=h;
+ $('#panes').innerHTML=h+(S.say?`<div class="toast" role="status">${esc(S.say)}</div>`:'');
+ document.querySelectorAll('.pane .body').forEach((b,i)=>b.scrollTop=sc[i]||0);for(const k in vals){const e=document.getElementById(k);if(e)e.value=vals[k][0]}
+ if(f&&!document.contains(f)){const e=fid?document.getElementById(fid):key&&$(`${pi!=null?`[data-pane="${pi}"] `:''}[${key.name}="${CSS.escape(key.value)}"]`);e?.focus({preventScroll:true});if(fid&&vals[fid]&&e?.setSelectionRange)e.setSelectionRange(vals[fid][1],vals[fid][1])}}
+/* ---- actions ---- */
+const show=(id,face='ticket',open)=>{S.view='work';const i=S.panes.findIndex(p=>p.id===id);if(i>=0){S.fo=i;S.panes[i]={id,face,open}}else S.panes[Math.min(S.fo,S.panes.length-1)]={id,face,open};draw()};
+function next(){const n=needs();if(!n.length)return;const cur=S.panes[S.fo]?.id,id=n[(n.indexOf(cur)+1)%n.length],o=tk(id).rows.find(r=>r.st==='open');show(id,'ticket',o?.open)}
+function decide(id,i,dec,why){const t=tk(id),r=t.rows[i];r.st='decided';r.dec=dec;r.why=why||'';r.pk=1;const left=t.rows.filter(r=>r.st==='open').length;t.why=left?`${left} open`:'Ready to build';if(!left)t.g='need'}
+$('#app').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const x=b.dataset,pe=b.closest('[data-pane]');if(pe)S.fo=+pe.dataset.pane;const p=S.panes[S.fo]||{};
+ if(b.id==='next')return next();
+ if('tk'in x)return show(x.tk);if(x.v){S.view=S.view===x.v?'work':x.v;draw();return x.v==='new'&&$('#newt')?.focus()}
+ if(x.face){p.face=x.face;p.open=null}
+ else if('split'in x){const o=Object.keys(S.t).find(i=>i!==p.id&&(i==='retry'||p.id==='retry'));if(o){S.panes.push({id:o,face:'ticket'});S.fo=1}}
+ else if('shut'in x){S.panes.splice(S.fo,1);S.fo=0}
+ else if(x.row){const r=tk(p.id).rows[x.row];if(r.open)p.open=r.open;else p.face=r.st==='failed'?'run':['decided','open'].includes(r.st)?'ticket':'changes'}
+ else if('close'in x)p.open=null
+ else if('whyok'in x){tk(p.id).rows[p.ask].why=$('#whyin').value.trim();p.ask=null}
+ else if(x.do==='build')build(p.id)
+ else if(x.do==='stop'){clearInterval(timers[p.id]);const t=tk(p.id);t.g='need';t.why='Stopped';t.rows.forEach(r=>r.now=0)}
+ else if(x.do==='land')land(p.id)
+ else if(x.o){if(+x.o!==S.o){S.w=S.o;S.o=+x.o;S.cmp=50}}
+ else if('wm'in x)S.wm=!S.wm
+ else if(x.st)S.st=+x.st
+ else if(x.nud)S.h=Math.max(34,Math.min(60,S.h+ +x.nud))
+ else if(x.pickd){decide('archive',0,OPTS[x.pickd]);p.open=null;p.ask=0}
+ else if(x.pickk){decide(p.id,+x.r,b.textContent.replace(/^\d /,''));p.open=null;p.ask=+x.r}
+ else if('cp'in x)S.shape=1
+ else if(x.uni)S.uni=+x.uni
+ else if(x.acc)S.acc[x.acc]=!S.acc[x.acc]
+ else if(x.cm){if(S.cm[x.cm]==null)S.cm[x.cm]='';draw();return document.getElementById('cm-'+x.cm)?.focus()}
+ else if(x.tell){if(!S.cm[x.tell].trim())return;S.told[x.tell]=1}
+ else if(x.why)S.reason=S.reason===x.why?null:x.why
+ else if(x.ph)S.phone=+x.ph
+ else if(x.phpick){decide('archive',1,KEEP.o[x.phpick]);toast('Picked on your phone')}
+ else if(x.keep)S.rules[x.keep][3]=0
+ else if(x.forget)S.rules.splice(+x.forget,1)
+ else if(x.new){const v=x.new==='loose'?'Two loose changes':$('#newt').value.trim();if(!v)return $('#newt').focus();const id='n'+Date.now(),cs=['lilac','buff','sky','olive','stone'],n=Object.keys(S.t).length;S.t[id]={n:v.split('\n')[0].slice(0,60),c:cs[n%5],g:'need',why:x.new==='look'?'1 open':x.new==='talk'?'Your turn':'Ready to build',face:'ticket',fold:[],rows:x.new==='look'?[L('Which approach','','','','open',{open:'gen'}),L('Works as asked','As you wrote it','','','decided',{must:1})]:[L('Works as asked','As you wrote it','','','decided',{must:1})]};show(id);if(x.new==='build')build(id)}
+ else if('test'in x)toast('Worktree ready, 1 proof passed');
+ else if('repo'in x)toast('Added to the next change');
+ draw()});
+const wipe=v=>{const A=$('#wipeA');if(!A)return;A.style.clipPath=`inset(0 ${100-v}% 0 0)`;const L=$('.wl');if(L){L.style.left=v+'%';$('#tA').style.right=`calc(${100-v}% + 9px)`;$('#tB').style.left=`calc(${v}% + 9px)`}};
+let held=0;const hold=on=>{if(on===held||!$('#wipeA'))return;held=on;wipe(on?100:S.wm?S.cmp:0)};
+$('#app').addEventListener('pointerdown',e=>{if(e.target.closest('[data-hold]'))hold(1)});
+for(const v of['pointerup','pointercancel'])addEventListener(v,()=>held&&hold(0));
+addEventListener('keydown',e=>{const hk=e.target.closest?.('[data-hold]')&&(e.key===' '||e.key==='Enter')||e.altKey&&e.metaKey&&e.key==='ArrowRight';if(hk&&$('#wipeA')){e.preventDefault();hold(1)}});
+addEventListener('keyup',()=>held&&hold(0));
+$('#app').addEventListener('input',e=>{const x=e.target.dataset;if(e.target.id==='wipe'){S.cmp=+e.target.value;wipe(S.cmp)}else if(x.cmi)S.cm[x.cmi]=e.target.value;else if(x.ru)S.rules[x.ru][0]=e.target.value});
+$('#app').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('tell')&&e.target.value.trim()){e.target.value='';toast('Agent told');draw()}if(e.key==='Enter'&&e.target.dataset.cmi)$(`[data-tell="${e.target.dataset.cmi}"]`).click()});
+addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='j'){e.preventDefault();next()}});
+const start=d=>{if(d&&d.t)S={...fresh(),...d,say:''};draw();for(const id in S.t)if(S.t[id].g==='work')build(id)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);hot?.ready?hot.ready(start):start(hot?.data);
+window.GW={S:()=>S,next,show};
+}
+{
+const B=[['First release, for you',[['Test the ground','Four short trials, and the question to Anthropic.'],['Work','Several agents in worktrees, live diffs, editor, terminal, pull requests. From here the app builds itself.'],['Decide and prove','Options side by side, tests that fail first, rules you type. Your team’s repo joins.'],['Compare','Diffs by decision, and two live versions of a screen flipped in place.']]],
+['Second release, for your team',[['Share','Signed builds, handing over tickets, reviewing pull requests, Linear and GitHub.'],['Debug','Breakpoints in Ruby, TypeScript and Rust.'],['Away and over time','The phone, and memory that suggests and cleans up.']]],
+['Third release, the whole job',[['Everything else','Memory that learns by itself, databases and requests, staged migrations, Go, Java and more.']]]];
+document.getElementById('bore').innerHTML=B.map(([r,a])=>`<div class="rl">${r}</div>`+a.map(([n,t])=>`<span class="ly s-decided" aria-hidden="true"></span><div class="in"><b>${n}</b><p>${t}</p></div>`).join('')).join('');
+const md=document.getElementById('md').textContent,doc=document.getElementById('doc');
+if(window.marked){doc.innerHTML=marked.parse(md);doc.querySelectorAll('table').forEach(x=>{const w=document.createElement('div');w.className='scroll';x.replaceWith(w);w.append(x)})}else{const x=document.createElement('pre');x.textContent=md;doc.replaceChildren(x)}
+}
+</script></body></html>

@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Groundwork plan</title>
+<meta name="claude:search" content="Clickable mockup and plan for Groundwork, a native Mac IDE where several Claude Code agents build at once and prove their work. Watch live agent cards, answer questions, compare designs, review changes and use the phone view, then read the full plan. A dark glass Mac window over layered green hills. Also: IDE prototype, agent dashboard, product spec.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--win:#1e2025;--bg:#17191d;--side:#2b2e35b8;--card:#26292f;--card2:#1b1d21;--ink:#f0f1f4;--soft:#a4a8b3;--dim:#7f8490;--line:#ffffff17;--blue:#5e9eff;--green:#62c974;--pink:#ff5c9b;--yellow:#eebd5a;--red:#f2756b;
+--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;--mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,"JetBrains Mono",monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#0d2229;color:var(--ink);font:14px/1.45 var(--ui);overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+:focus-visible{outline:3px solid #5e9effaa;outline-offset:2px}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* desktop */
+.desk{position:relative;padding:18px max(2.4vw,12px) 54px;overflow:hidden;isolation:isolate}
+.desk>svg.wall{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.tour{display:flex;gap:4px;align-items:center;width:max-content;max-width:100%;margin:0 auto 18px;padding:5px;border-radius:26px;background:#14181dcc;backdrop-filter:blur(30px);box-shadow:inset 0 0 0 1px #ffffff1c,0 10px 30px #0006;overflow-x:auto}
+.tour b{padding:0 12px 0 14px;font-weight:700;font-size:15px;flex:none}
+.tour button{flex:none;padding:0 15px;height:40px;border-radius:20px;color:#c9ced8;font-weight:500}.tour button:hover{color:#fff}.tour [aria-pressed=true]{background:#ffffff24;color:#fff;box-shadow:inset 0 1px #ffffff30}
+.tour #play{width:40px;padding:0;display:grid;place-items:center;background:#ffffff1f;color:#fff}
+/* window */
+.win{position:relative;max-width:1360px;height:min(830px,max(610px,calc(100vh - 130px)));margin:auto;border-radius:18px;background:#1e2025f2;backdrop-filter:blur(50px) saturate(1.5);box-shadow:0 0 0 .5px #000,inset 0 0 0 1px #ffffff1f,0 36px 90px #000a,0 8px 24px #0006;display:grid;grid-template:52px minmax(0,1fr)/236px minmax(0,1fr);overflow:hidden}
+.tbar{grid-column:1/3;display:flex;align-items:center;gap:10px;padding:0 12px 0 18px;background:linear-gradient(#ffffff0d,#ffffff05);border-bottom:1px solid #0007;box-shadow:0 1px #ffffff0a;z-index:3}
+.li{display:flex;gap:8px;margin-right:8px}.li i{width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:inset 0 0 0 .5px #0005}.li i+i{background:#febc2e}.li i+i+i{background:#28c840}
+.ib{width:36px;height:32px;display:grid;place-items:center;border-radius:9px;color:#c4c8d1;flex:none}.ib:hover{background:#ffffff14;color:#fff}.ib[aria-pressed=true]{background:#ffffff1f;color:#fff}.ib[disabled]{opacity:.35;pointer-events:none}
+.ttl{font-weight:650;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.pill{display:flex;gap:2px;padding:2px;border-radius:11px;background:#ffffff0f;box-shadow:inset 0 0 0 .5px #ffffff1a;flex:none}
+.seg{display:flex;padding:2px;border-radius:10px;background:#0000004d;box-shadow:inset 0 1px 2px #0006,0 .5px #ffffff14;flex:none}.seg button{height:28px;padding:0 14px;border-radius:8px;color:#c4c8d1;font-weight:500}.seg [aria-pressed=true]{background:linear-gradient(#5a5e68,#4b4f58);color:#fff;box-shadow:0 1px 3px #0007,inset 0 .5px #ffffff40}
+.btn{height:32px;padding:0 14px;border-radius:9px;font-weight:550;background:linear-gradient(#4a4e57,#3e424a);box-shadow:inset 0 .5px #ffffff38,0 1px 2px #0006;white-space:nowrap;flex:none}.btn:hover{filter:brightness(1.12)}.btn.p{background:linear-gradient(#5b9dff,#3b7fef);color:#fff}.btn.bad{color:#ff938a}
+/* sidebar */
+.sb0{background:var(--side);border-right:1px solid #0007;box-shadow:1px 0 #ffffff08;padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.sb0 h4{margin:12px 8px 4px;font-size:12.5px;font-weight:600;color:var(--dim)}.sb0 h4:first-child{margin-top:2px}
+.tk{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:center;padding:7px 8px;border-radius:9px;width:100%}.tk:hover{background:#ffffff0d}.tk[aria-current=true]{background:#ffffff1f}
+.tk b{display:block;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tk small{display:block;font-size:12.5px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tk.need small,.nd{color:var(--pink)!important}
+.ring{width:22px;height:22px;display:block;transform:rotate(-90deg)}.ring circle{fill:none;stroke-width:4;transition:stroke .3s}
+.spin{animation:sp 1.6s linear infinite}@keyframes sp{to{transform:rotate(270deg)}}
+/* overview */
+.main{background:var(--bg);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));grid-auto-rows:minmax(246px,1fr);gap:16px;padding:18px 18px 92px;overflow:auto;flex:1}
+.card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;background:var(--card2);box-shadow:0 0 0 .5px #000,inset 0 0 0 1px #ffffff17,0 10px 24px #0005;transition:transform .16s,box-shadow .16s;text-align:left;position:relative}
+.card:hover{transform:translateY(-2px);box-shadow:0 0 0 .5px #000,inset 0 0 0 1px #ffffff2b,0 18px 36px #0007}
+.card.need{box-shadow:0 0 0 1.5px var(--pink),0 12px 34px #ff5c9b26}
+.card header{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 13px;background:linear-gradient(#ffffff12,#ffffff08);border-bottom:1px solid #0006}
+.card header b{display:block;font-size:14.5px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.card header small{font-size:12.5px;color:var(--soft)}
+.card header button:before{content:"";position:absolute;inset:0;z-index:1}
+.cb{flex:1;position:relative;overflow:hidden}
+.mini{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#000}.mini>span{position:relative;overflow:hidden;background:#f7f8fc}
+.shot{position:absolute;left:0;top:0;width:860px;height:640px;transform-origin:0 0;transform:scale(.36)}.shot .prod{position:absolute;inset:0}
+.mini em{position:absolute;left:8px;bottom:8px;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:#1e2025e6;color:#fff;font-style:normal;font-weight:650;font-size:13px}
+.lg{font:12.5px/1.65 var(--mono);padding:11px 14px;display:flex;flex-direction:column;gap:3px;justify-content:flex-end;min-height:100%}.cb>.lg{position:absolute;inset:0 0 46px;overflow:hidden;min-height:0;mask-image:linear-gradient(#0000,#000 34px)}
+.lg .sn{display:block;margin:2px 0 4px 20px;border-radius:9px;overflow:hidden;background:#ffffff0a;box-shadow:inset 0 0 0 1px #ffffff12;font-size:12.5px}.lg .sn:before{display:none}.cb .sn{margin-left:14px}.sn span{display:block;padding:1px 12px;white-space:pre-wrap;overflow-wrap:anywhere}.sn .a{background:#62c97426}.sn .m{background:#f2756b26}
+.rp{position:absolute;z-index:2;left:10px;right:10px;bottom:10px;display:flex}.rp input{width:100%;height:32px;border:0;border-radius:10px;background:#ffffff12;box-shadow:inset 0 0 0 1px #ffffff14;padding:0 12px;font-size:14px}.rp input:focus{background:#ffffff1f}
+.cshp{position:absolute!important;z-index:2;right:12px;bottom:12px;box-shadow:inset 0 .5px #ffffff38,0 8px 20px #0009!important}
+.lg>*{flex:none}.lg p{margin:0;display:grid;grid-template-columns:14px minmax(0,1fr);overflow-wrap:anywhere}.lg p:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);margin-top:7px}.lg .say{font-family:var(--ui);font-size:14px;color:#fff}.lg .say:before{background:#d9dbe1}.lg .me{font-family:var(--ui);font-size:14px;color:#a9caff}.lg .me:before{background:var(--blue)}.lg .out{color:var(--dim)}.lg .out:before{background:none}.lg .bad{color:var(--red)}.lg .bad:before{background:var(--red)}.lg .on:before{background:var(--yellow);animation:pu 1s infinite alternate}@keyframes pu{to{opacity:.3}}
+.ask{position:relative;z-index:2;display:grid;gap:8px;padding:14px}.ask>b{font-size:15.5px;line-height:1.3;font-weight:620}
+.op{display:grid;grid-template-columns:24px minmax(0,1fr);gap:11px;align-items:center;padding:9px 11px;border-radius:10px;background:#ffffff12;box-shadow:inset 0 0 0 1px #ffffff14;width:100%}.op:hover{background:#5e9eff30;box-shadow:inset 0 0 0 1px #5e9eff}.op i{width:24px;height:24px;border-radius:7px;background:#ffffff1f;display:grid;place-items:center;font-style:normal;font-weight:650;font-size:13px}.op small{display:block;color:var(--soft);font-size:12.5px}
+.pdf{position:absolute;inset:14px 14px -30px;display:grid;grid-template-columns:1fr 1fr;gap:14px}.pdf div{background:#fff;color:#222;border-radius:4px;box-shadow:0 6px 18px #0007;padding:14px;font-size:9px;display:flex;flex-direction:column;gap:6px}.pdf u{height:5px;background:#dfe2ea;border-radius:3px;text-decoration:none}.pdf q{quotes:none;margin-top:12px;font-weight:650;font-size:11px;padding:4px 5px;border-radius:4px}.pdf div:last-child q{background:#c9f0d0;color:#0d5a22}
+.empty{display:grid;place-items:center;height:100%;color:var(--dim);gap:8px;align-content:center}
+.next{position:absolute;left:50%;bottom:20px;translate:-50% 0;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:18px;background:#33363ed9;backdrop-filter:blur(30px) saturate(1.6);box-shadow:inset 0 0 0 1px #ffffff2e,0 18px 44px #000a;z-index:4;max-width:calc(100% - 28px);white-space:nowrap}.next i{width:9px;height:9px;border-radius:50%;background:var(--pink);flex:none}.next b{font-weight:650}
+/* ticket */
+.tw{display:grid;grid-template-columns:minmax(0,1fr) 268px;flex:1;overflow:hidden;animation:zo .18s ease-out}@keyframes zo{from{transform:scale(.985);opacity:.4}}
+.ag{display:flex;flex-direction:column;overflow:hidden}.ag .sc{flex:1;overflow:auto;display:flex;flex-direction:column}.ag .lg{gap:9px;font-size:13px;padding:20px 24px;min-height:0;justify-content:flex-start}.ag .lg p{grid-template-columns:20px minmax(0,1fr)}.ag .say,.ag .me{font-size:15px}
+.ag .ask{margin:0 24px 18px;border-radius:14px;background:#26292f;box-shadow:0 0 0 1.5px var(--pink),0 12px 30px #0006;max-width:620px}
+.cmp{margin:0 16px 16px;display:flex;gap:8px;padding:6px 6px 6px 15px;border-radius:15px;background:#2a2d34;box-shadow:inset 0 0 0 1px #ffffff1f,0 6px 18px #0005}.cmp input{flex:1;border:0;background:none;font-size:16px;outline:0}
+.ins{background:#22252ad9;border-left:1px solid #0007;box-shadow:inset 1px 0 #ffffff0a;padding:16px;overflow:auto;display:flex;flex-direction:column;gap:4px}.ins h4{margin:0 0 8px;font-size:15px;font-weight:650}
+.dn{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;padding:8px 0;align-items:start;border-bottom:1px solid var(--line)}.dn b{display:block;font-weight:550}.dn small{color:var(--soft);font-size:12.5px}
+.ck0{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.6px #757a86;display:grid;place-items:center}.ck0 svg{width:13px;height:13px;stroke-width:2.6}.ck0.proven{background:var(--green);color:#10331a;box-shadow:none}.ck0.built{box-shadow:inset 0 0 0 3px var(--blue)}.ck0.failed{background:var(--red);color:#3c0d08;box-shadow:none}.ck0.open{box-shadow:inset 0 0 0 1.6px var(--pink)}
+.ins h4+.dn{padding-top:2px}.ins .h2{margin-top:18px}.by{margin:0 0 6px;color:#cfd2da}
+.duo{display:grid;grid-template-columns:1fr 1fr;flex:1;overflow:hidden}.duo>div{display:flex;flex-direction:column;overflow:hidden}.duo>div+div{border-left:1px solid #000;box-shadow:inset 1px 0 #ffffff12}.duo header{display:flex;gap:10px;align-items:center;padding:9px 10px 9px 14px;background:linear-gradient(#ffffff0f,#ffffff07);border-bottom:1px solid #0006}.duo header b{flex:1;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.duo .tw{grid-template-columns:minmax(0,1fr)}.duo .ins{display:none}
+.fh{position:sticky;top:0;z-index:2;padding:8px 16px;background:#2a2d34;font:600 13.5px var(--ui);box-shadow:0 1px #0007}.cd.all{padding:0}.cd.all .fh:not(:first-child){margin-top:14px}
+.dfs{position:absolute;left:50%;translate:-50% 0;bottom:88px;z-index:8;background:#24272de8;backdrop-filter:blur(30px);border-radius:14px;box-shadow:inset 0 0 0 1px #ffffff2b,0 18px 44px #0009;padding:12px 16px;display:grid;grid-template-columns:auto auto auto;gap:5px 20px;width:max-content;max-width:calc(100% - 24px)}.dfs b{font-weight:600}.dfs span{color:var(--soft)}
+.ins .btn{margin-top:14px;text-align:center}
+/* changes and code */
+.two{display:grid;grid-template-columns:248px minmax(0,1fr);flex:1;overflow:hidden}.fl{background:#22252ad9;border-right:1px solid #0007;overflow:auto;padding:10px}.fl h4{margin:12px 8px 3px;font-size:13px;font-weight:600;color:var(--soft)}.fl h4:first-child{margin-top:0}.fl h4.w{color:var(--yellow)}
+.fr{display:flex;gap:8px;width:100%;padding:6px 8px;border-radius:7px;align-items:center;min-height:32px}.fr:hover{background:#ffffff0d}.fr[aria-current=true]{background:#5e9eff38}.fr span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl{color:var(--green)}.mi{color:var(--red)}.fr em{font-style:normal;font-size:12.5px;font-variant-numeric:tabular-nums}
+.cd{overflow:auto;font:13px/1.75 var(--mono);padding:10px 0}.cd button,.cd .ln{display:grid;grid-template-columns:52px 20px minmax(0,1fr);width:100%;white-space:pre-wrap;overflow-wrap:anywhere;min-height:23px}.cd i{font-style:normal;color:#6e7380;text-align:right;padding-right:14px}.cd .a{background:#62c97424}.cd .m{background:#f2756b26}.cd button:hover{background:#ffffff12}.cd .a:hover{background:#62c9743d}
+.k{color:#d58cf2}.s{color:#9bd48b}.f{color:#7db5ff}.y{color:#f0b26e}.q{color:#7f8490}
+.pop{margin:6px 16px 10px 58px;background:#33363e;border-radius:12px;box-shadow:inset 0 0 0 1px #ffffff26,0 14px 32px #0009;font:14px/1.45 var(--ui);padding:11px 14px;max-width:460px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pop b{display:block}.pop small{color:var(--soft);font-size:13px}.pop input{flex:1 1 180px;height:34px;border-radius:8px;border:0;background:#0004;padding:0 11px;font-size:16px}
+.ft{display:flex;gap:8px;justify-content:flex-end;padding:11px 14px;border-top:1px solid #0007;box-shadow:inset 0 1px #ffffff0d;background:#26292f}
+/* design choice */
+.dz{position:relative;flex:1;overflow:hidden;background:#fff}.dz .view{container:view/inline-size;position:absolute;inset:0;min-height:0}.dz .view .prod{position:absolute;inset:0}
+.hud{width:max-content;position:absolute;left:50%;bottom:22px;translate:-50% 0;z-index:8;display:flex;gap:8px;align-items:center;padding:8px;border-radius:18px;background:#24272de0;backdrop-filter:blur(30px) saturate(1.6);box-shadow:inset 0 0 0 1px #ffffff30,0 20px 50px #0009;max-width:calc(100% - 24px)}
+.hud select{flex:none;width:126px;height:32px;border-radius:9px;border:0;padding:0 8px;background:#4a4e57;font-weight:500}.hud .seg button{padding:0 13px}
+/* popovers, sheet, phone */
+.sheet{position:absolute;z-index:12;right:14px;top:58px;width:min(370px,calc(100% - 28px));background:#2c2f36f2;backdrop-filter:blur(40px);border-radius:16px;box-shadow:inset 0 0 0 1px #ffffff26,0 26px 70px #000c;padding:14px;animation:zo .14s ease-out}.sheet h3{margin:0 0 8px;font-size:15px}
+.sheet.new{left:50%;right:auto;translate:-50% 0;top:84px;width:min(560px,calc(100% - 28px));padding:18px;display:grid;gap:10px}.sheet textarea,.sheet .di{width:100%;border:0;border-radius:11px;background:#0000004d;box-shadow:inset 0 0 0 1px #ffffff1a;padding:11px 13px;font-size:16px;resize:none}.sheet .dr{display:flex;gap:10px;align-items:center}
+.mm{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:4px 0}.mm input{flex:1;border:0;background:none;height:36px;border-radius:7px;padding:0 7px;font-size:14.5px}.mm input:focus{background:#0005;outline:0}
+.phone{position:absolute;z-index:14;right:22px;bottom:18px;width:268px;height:548px;border-radius:46px;background:#0b0c0e;padding:10px;box-shadow:inset 0 0 0 1.5px #6d717a,inset 0 0 0 4px #1b1d21,0 34px 80px #000d;animation:ph .32s cubic-bezier(.2,.9,.3,1)}@keyframes ph{from{transform:translateY(70px);opacity:0}}
+.scr{height:100%;border-radius:36px;background:linear-gradient(#24272d,#17191d);overflow:hidden;display:flex;flex-direction:column}.scr:before{content:"";width:78px;height:22px;border-radius:12px;background:#000;margin:10px auto 6px;flex:none}.scr h3{margin:4px 18px 10px;font-size:20px;line-height:1.15}.scr .pb{flex:1;overflow:auto;padding:0 12px 14px;display:grid;gap:9px;align-content:start}
+.pd{position:relative;height:132px;border-radius:13px;overflow:hidden;background:#fff;width:100%;box-shadow:0 6px 18px #0007}.pd .shot{transform:scale(.285)}.pd em{position:absolute;left:8px;bottom:8px;background:#1e2025e6;border-radius:8px;padding:3px 9px;font-style:normal;font-weight:600;font-size:13px}
+.toast{position:absolute;z-index:15;right:16px;top:64px;padding:12px 14px;border-radius:14px;background:#33363ef0;backdrop-filter:blur(30px);box-shadow:inset 0 0 0 1px #ffffff2b,0 16px 40px #000a;display:flex;gap:12px;align-items:center;animation:zo .2s}.toast small{display:block;color:var(--soft)}
+/* below */
+.rel{max-width:1360px;margin:auto;padding:46px max(2.4vw,16px) 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px}
+.rc{border-radius:18px;padding:20px;background:#ffffff0f;box-shadow:inset 0 0 0 1px #ffffff17}.rc h2{margin:0 0 14px;font-size:21px;font-weight:680;letter-spacing:-.01em}.rc ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}.rc li{display:flex;gap:11px;align-items:center;font-size:15.5px}.rc svg.i{color:#8fd0c4;width:20px;height:20px}
+details{max-width:1360px;margin:auto;padding:14px max(2.4vw,16px) 70px}summary{cursor:pointer;font-size:17px;font-weight:600;padding:12px 0}
+#doc{max-width:860px;font-size:16px;line-height:1.6}#doc h1{font-size:30px}#doc h2{font-size:24px;margin:40px 0 10px}#doc h3{margin:24px 0 6px}#doc pre{background:#0005;border-radius:12px;padding:14px;overflow-x:auto;font:12.5px/1.4 var(--mono)}#doc .scroll{overflow-x:auto}#doc table{border-collapse:collapse;min-width:540px;font-size:15px}#doc td,#doc th{border-bottom:1px solid #ffffff22;padding:8px 14px 8px 0;text-align:left;vertical-align:top}#doc code{font-size:.88em;overflow-wrap:anywhere}#doc hr{display:none}#doc a{color:#9cc4ff}
+@media(max-width:900px){.win{grid-template-columns:minmax(0,1fr);height:760px}.sb0{display:none}.tbar{grid-column:1;padding-left:12px;gap:6px}.li{display:none}.tw{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}.ins{border-left:0;border-top:1px solid #0007;max-height:210px}.two{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.fl{max-height:170px;border-right:0}.phone{right:50%;translate:50% 0;bottom:14px}}
+@media(max-width:900px){.duo{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr}}
+@media(max-width:620px){.tbar{flex-wrap:wrap;height:auto;padding-block:8px}.win{grid-template-rows:auto minmax(0,1fr)}.tbar .seg{order:9;width:100%}.tbar .seg button{flex:1;padding:0 6px;text-align:center}.hud{flex-wrap:wrap;justify-content:center;width:calc(100% - 20px)}.ft{flex-wrap:wrap}.next span{display:none}.tour b{display:none}.cd button,.cd .ln{grid-template-columns:38px 14px minmax(0,1fr)}.pop{margin-left:14px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* the product being designed */
+.prod{--a:#3451d1;background:#f7f8fc;color:#1b2140;font:14px/1.4 "Figtree",system-ui,sans-serif;display:grid;grid-template-columns:186px minmax(0,1fr);overflow:hidden}
+.prod .sb{background:#161c3d;color:#c5cbea;padding:18px 12px;display:flex;flex-direction:column;gap:3px}.prod .sb strong{color:#fff;font-size:18px;padding:0 10px 14px;letter-spacing:-.02em}.prod .sb span{padding:8px 10px;border-radius:8px}.prod .sb .on{background:#2b3568;color:#fff;font-weight:600}
+.prod .mn{padding:18px 24px 0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.prod .hd{display:flex;align-items:flex-end;gap:28px;margin-bottom:14px}.prod .hd h3{margin:0;font-size:25px;letter-spacing:-.03em;flex:1;font-weight:700}
+.prod .kp{text-align:right}.prod .kp b{display:block;font-size:19px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.prod .kp span{color:#5e6687;font-size:13px}
+.prod .tb{background:#fff;border-radius:12px 12px 0 0;box-shadow:0 0 0 1px #dfe3f1,0 10px 30px #1b21400f;flex:1;overflow:hidden}
+.prod .r{display:grid;grid-template-columns:22px minmax(0,1.7fr) minmax(0,.8fr) 98px 98px 24px;gap:14px;align-items:center;padding:0 16px;border-top:1px solid #eceff8}
+.prod .r.h{height:42px;color:#5e6687;font-size:13px;font-weight:600;border:0;background:#fbfcff}
+.prod .r.sel{background:#eef1ff}.prod .r.foc{box-shadow:inset 0 0 0 2px var(--a)}.prod .r.err{background:#fff1ea}
+.prod .ck{width:17px;height:17px;border:1.5px solid #aab1cf;border-radius:5px;background:#fff}.prod .ck.y{background:var(--a) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17'%3E%3Cpath d='M4 8.7l3 3 6-6.4' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E") center/100%;border-color:var(--a)}
+.prod .cu{display:flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.prod .av{flex:none;width:27px;height:27px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#1b2140}
+.prod .am{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}.prod .chip{justify-self:start;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:20px}.chip.paid{background:#dcf3e4;color:#115c33}.chip.due{background:#fdeec4;color:#6d4b00}.chip.late{background:#ffe0d5;color:#8e2f0c}
+.prod .hb{height:42px;display:flex;align-items:center;gap:14px;padding:0 16px;background:var(--a);color:#fff;font-weight:600}.prod .hb u,.prod .fb u{text-decoration:none;padding:5px 12px;border-radius:7px;background:#ffffff26}.prod .hb u:first-of-type,.prod .fb u:first-of-type{margin-left:auto;background:#fff;color:#1b2140}
+.prod .fb{position:absolute;left:50%;translate:-50% 0;bottom:22px;width:min(470px,86%);display:flex;align-items:center;gap:12px;background:#161c3d;color:#fff;font-weight:600;padding:11px 12px 11px 18px;border-radius:14px;box-shadow:0 14px 36px #1b214059}
+.prod .mu{position:absolute;right:38px;top:172px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #dfe3f1,0 16px 40px #1b214033;padding:6px;width:150px;font-weight:550}.prod .mu span{display:block;padding:8px 11px;border-radius:6px}.prod .mu span:first-child{background:#eef1ff}
+.prod .em{display:grid;place-items:center;height:80%;text-align:center;color:#5e6687}.prod .em b{display:block;color:#1b2140;font-size:18px;margin-bottom:3px}.prod .em u{display:inline-block;margin-top:14px;text-decoration:none;background:var(--a);color:#fff;font-weight:600;padding:9px 16px;border-radius:9px}
+.prod .no{display:flex;gap:10px;align-items:center;margin-bottom:12px;background:#fff1ea;color:#7d2a0b;border-radius:10px;padding:10px 14px;font-weight:600}.prod .no u{margin-left:auto}
+.prod.nar{grid-template-columns:minmax(0,1fr);width:380px;max-width:100%;margin:auto;box-shadow:0 0 0 1px #cfd5e8,0 20px 60px #1b214026}.prod.nar .sb,.prod.nar .kp,.prod.nar .chip,.prod.nar .dt{display:none}.prod.nar .r{grid-template-columns:22px minmax(0,1fr) 92px 20px;gap:10px;padding:0 12px}.prod.nar .mn{padding:16px 12px 0}
+@container view (max-width:470px){.prod .r{grid-template-columns:22px minmax(0,1fr) 92px 20px}.prod .chip{display:none}}
+.view.n{background:#e2e6f2}
+.prod.dk{background:#10142b;color:#e8ebfb}.prod.dk .tb{background:#171c3a;box-shadow:0 0 0 1px #2c3462}.prod.dk .r{border-color:#262d56}.prod.dk .r.h{background:#1b2145;color:#a3abd4}.prod.dk .r.sel{background:#232c62}.prod.dk .kp span{color:#a3abd4}.prod.dk .ck{background:#10142b}.prod.dk .ck.y{background-color:#5a74f0;border-color:#5a74f0}.prod.dk .fb{background:#e8ebfb;color:#1b2140}.prod.dk .fb u{background:#1b214022}.prod.dk .fb u:first-of-type{background:#3451d1;color:#fff}.prod.dk .mu{background:#232a55;box-shadow:0 0 0 1px #39427a}.prod.dk .mu span:first-child{background:#35407f}
+.prod.ld .r:not(.h)>*{visibility:hidden}.prod.ld .r:not(.h){position:relative}.prod.ld .r:not(.h):after{content:"";position:absolute;left:52px;right:16px;height:12px;border-radius:6px;background:linear-gradient(90deg,#e4e8f5 0 38%,transparent 38% 52%,#e4e8f5 52% 66%,transparent 66% 82%,#e4e8f5 82%)}.prod.ld .kp{opacity:.25}
+@container view (max-width:680px){.prod{grid-template-columns:minmax(0,1fr)}.prod .sb,.prod .dt{display:none}.prod .r{grid-template-columns:22px minmax(0,1.6fr) 92px 84px 20px;gap:10px;padding:0 12px}.prod .mn{padding:16px 14px 0}.prod .kp:last-child{display:none}}
+
+
+@container view (max-width:470px){.prod .r{grid-template-columns:22px minmax(0,1fr) 92px 20px}}
+</style></head><body>
+<h1 class="sr">Groundwork, a Mac IDE for working with several agents</h1>
+<div class="desk"><svg class="wall" viewBox="0 0 1440 980" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="w0" x2="0" y2="1"><stop stop-color="#12343f"/><stop offset=".55" stop-color="#3b7d80"/><stop offset="1" stop-color="#d9b98a"/></linearGradient></defs><path fill="url(#w0)" d="M0 0h1440v980H0z"/><circle cx="1130" cy="250" r="86" fill="#f5dfb4" opacity=".85"/><path fill="#2f6b70" d="M0 430q190-150 390-70t380-60 340 40 330-80v720H0z"/><path fill="#22555c" d="M0 560q230-140 470-40t430-50 540 10v500H0z"/><path fill="#184149" d="M0 690q260-120 520-30t480-60 440 60v320H0z"/><path fill="#0d2229" d="M0 840q330-120 700-40t740-50v230H0z"/></svg>
+<div class="tour" role="group" aria-label="Tour"><b>Groundwork</b><button data-tour="0" aria-pressed="true">Every agent</button><button data-tour="1">One agent</button><button data-tour="2">Pick a design</button><button data-tour="3">What changed</button><button data-tour="4">From your phone</button><button id="play" aria-label="Play the tour" data-i="play"></button></div>
+<main class="win" id="win"><div class="tbar"><span class="li" aria-hidden="true"><i></i><i></i><i></i></span><button class="ib" id="bk" aria-label="Back" data-i="back"></button><div id="bar" style="display:contents"></div><div class="pill"><button class="ib" id="gr" aria-label="Every agent" data-i="grid"></button><button class="ib" data-pop="new" aria-label="New" data-i="plus"></button><button class="ib" data-pop="mem" aria-label="Memory" data-i="mem"></button><button class="ib" id="phb" aria-label="Phone" data-i="phone"></button></div></div><nav class="sb0" id="side" aria-label="Tickets"></nav><section class="main" id="main"></section><div id="over"></div></main></div>
+<section class="rel" aria-label="Releases">
+<div class="rc"><h2>First, for you</h2><ul><li data-i="grid">Many agents</li><li data-i="shield">Proof before done</li><li data-i="diff">Changes by reason</li><li data-i="split">Two designs, live</li><li data-i="term">Editor and terminal</li></ul></div>
+<div class="rc"><h2>Then, for your team</h2><ul><li data-i="people">Hand over a ticket</li><li data-i="pr">Review pull requests</li><li data-i="bug">Debugger</li><li data-i="phone">Phone</li><li data-i="mem">Memory that suggests</li></ul></div>
+<div class="rc"><h2>Later</h2><ul><li data-i="mem">Memory that learns</li><li data-i="db">Databases</li><li data-i="globe">More languages</li></ul></div></section>
+<details id="plan"><summary>Read the full plan</summary><div id="doc"></div></details>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script type="text/plain" id="md"># Groundwork: product and engineering plan, v8
+
+*Working name, no trademark search done.* **[A]** is an unverified assumption, **[T]** a target. **[R2]** and **[R3]** mark the second and third release. Numbers in brackets are sources (section 15). Example content is invented.
+
+## 1. The idea
+
+An IDE where agents do most of the typing. You run several tickets at once, and each one starts by agreeing **what must be true when it is done**. The app checks that list itself, so "done" is never just an agent's word.
+
+```
+  Say what you need  →  Agree "Done when"  →  Agent works  →  App checks  →  You review  →  Pull request
+```
+
+1. **One home.** Everything that needs you is on one screen.
+2. **Done is checked, not claimed.** The app runs the checks.
+3. **Agents work in their own copy.** Your files change only when you change them.
+4. **Everything can be undone** in the code.
+5. **Show the thing,** not a description of it: the design, the diff, the output.
+
+A one-line fix needs none of this. Open the file, change it, commit.
+
+## 2. Overview
+
+```
+┌───────────────┬──────────────────────────────────────────────────────────┐
+│ billing       │ ┌─────────────────────┐ ┌─────────────────────┐ ┌───────┐ │
+│               │ │ Archive invoices  ● │ │ Round tax         ● │ │ Retry │ │
+│ Overview      │ │ ┌───────┐ ┌───────┐ │ │ Per line, or per    │ │ webho…│ │
+│ My files      │ │ │design │ │design │ │ │ invoice?            │ │ $ rspec │
+│               │ │ │   1   │ │   2   │ │ │ [Line] [Invoice]    │ │ 12 ok │ │
+│ Tickets       │ │ └───────┘ └───────┘ │ │                     │ │ 1 fail│ │
+│ ◔ Archive   ● │ └─────────────────────┘ └─────────────────────┘ └───────┘ │
+│ ◑ Round tax ● │ ┌─────────────────────┐ ┌─────────────────────┐           │
+│ ◕ Retry       │ │ Dunning emails      │ │ Export dates      ✓ │           │
+│ ○ Dunning     │ │ Editing mailer.rb   │ │ 3 of 3 · 4 files    │           │
+│ ● Export      │ └─────────────────────┘ └─────────────────────┘           │
+│               │            ( 2 need you · Next ⏎ )                        │
+└───────────────┴──────────────────────────────────────────────────────────┘
+```
+
+- **A card shows the most useful thing right now:** designs to choose between, a question with its answers, live output, or the finished result. You can answer on the card.
+- **You can steer from here.** Every working card has a message field and a stop button. **Side by side** in a ticket's toolbar puts a second agent next to it.
+- **Cards that need you come first,** marked in pink. `⏎` opens the next one. `⌘J` does the same from anywhere.
+- **The ring** has one segment per line of Done when. Green is proven, red has failed, hollow is still to come.
+- **My files** is your own checkout, for reading, quick edits and git.
+- Nothing jumps while you type. If you are in another app, you get one notification.
+
+**New** (`⌘N`) is one small sheet:
+
+```
+┌──────────────────────────────────────────┐
+│ Retry failed webhook deliveries          │
+│                                          │
+│ Done when                                │
+│   A repeated event is delivered once     │
+│   +                                      │
+│                                  Start ⏎ │
+└──────────────────────────────────────────┘
+```
+
+Type, paste a Linear or GitHub link, or drop a picture. Done when can stay empty. Claude then suggests lines, and with none at all it is simply a conversation with an agent. **Open session** brings one in from your terminal, copying its loose changes and leaving your checkout alone. **[R2]** Assigned issues and review requests appear as cards.
+
+## 3. A ticket
+
+```
+┌────────────────────────────────────────────────────┬─────────────────────┐
+│ Retry failed webhooks      Agent  Changes  Code  Run│ Done when           │
+├────────────────────────────────────────────────────┤ ✓ Repeated event is │
+│ Read 41 files                                       │   delivered once    │
+│                                                     │   Test · 14:02      │
+│ ┌─────────────────────────────────────────────────┐ │ ◌ Nothing is lost   │
+│ │ Where should retries live?                      │ │   if a worker dies  │
+│ │ 1 Job queue      Nothing to build               │ │   Test · running    │
+│ │                  Lost if Redis restarts         │ │ ○ Failures are      │
+│ │                  Used in 3 places  email_job.rb │ │   visible           │
+│ │ 2 Outbox table   Can be queried                 │ │   You look          │
+│ │                  One more table                 │ │ + Add               │
+│ │                  Used in 2 places  ledger.rb    │ │                     │
+│ └─────────────────────────────────────────────────┘ │ Decided             │
+│ You chose Outbox table                              │   Outbox table      │
+│ Editing webhook_outbox.rb                           │ By Claude 2         │
+├────────────────────────────────────────────────────┤   Batches of 100    │
+│ Message                                             │   Gives up at 24 h  │
+└────────────────────────────────────────────────────┴─────────────────────┘
+```
+
+**In the middle, the agent:** its live transcript, questions asked inline, and a message field. Messages arrive after the current step. Your skills and slash commands work here **[A]**. `⌘.` stops it. **Rewind** on any step puts the code back to that point.
+
+**On the right, Done when:** the agreed list, each line ticked by its check. Below it are the decisions, yours and Claude's.
+
+### 3.1 Questions
+
+- The agent asks only when two answers are reasonable in this repo and you would notice the difference. If the repo or a rule of yours settles it, the answer is listed under **Decided**, with its source.
+- An answer shows what it is good and bad at, and where the repo already does it. **Used in 3 places** opens those excerpts side by side, read from your files.
+- For stored data or an API, the answer shows the proposed fields as code, which you can edit.
+- A claim with a file beside it was checked against that file. A claim without one says **No source**.
+- `1` to `3` answers. Type instead to ask something back. **Suggest** shows Claude's preference, which is otherwise hidden so that you think first. **Ask someone** copies the question for Slack. **[R2]** It can post to the issue, and the reply comes back here.
+- A small choice that is easy to undo is made without you and listed under **By Claude**, with **Change**.
+
+### 3.2 Choosing a design
+
+Two agents build two versions, in separate copies. The page fills the window. One control floats over it.
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│                                                                          │
+│                      [ the running page, edge to edge ]                  │
+│                                                                          │
+│        ( 1  2  +  |  Hold to compare  |  Many rows ▾  |  Pick )          │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Hold to compare** (or hold `⌥⌘`) shows the other version in the same place, and releasing returns. A tap switches and stays. With three, "the other" is the one you saw last. Typing and clicks go to both **[A]**.
+- **States:** empty, many rows, loading, failed, narrow, dark, large text, keyboard only.
+- **Differences** lists them in words, such as "Row 48 → 36 px" or a new focus order. It is also how the choice works without sight.
+- Component stories are used where the repo has them, written by each agent. Two can then be live even if the whole app runs only once.
+
+The same command, **Compare**, works for code. The two versions appear side by side in Changes, one row per job the code does, with the real difference first.
+
+### 3.3 Changes
+
+```
+┌ Changes 41 ──────────────────────────────────┬───────────────────────────┐
+│ ▾ Look closely                               │ webhook_outbox.rb         │
+│     spec/webhook_spec.rb    test weakened    │  12   scope :due, -> {    │
+│ ▾ Repeated event is delivered once           │  13 -   where(sent: nil)  │
+│     webhook_outbox.rb                        │  13 +   where(sent: nil,  │
+│     deliver.rb                               │  14 +     failed: nil)    │
+│ ▾ By Claude                                  │      ┌──────────────────┐ │
+│ ▸ Routine                4 files             │      │ Use the index    │ │
+├──────────────────────────────────────────────┴───────────────────────────┤
+│ Discard            Send back 1                      Open pull request    │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Grouped by reason.** First what deserves suspicion: weakened tests, and files that make code run, such as hooks, scripts and CI. Then one group per decision or line of Done when. **Routine** is Claude's judgement and sits last.
+- **Nothing goes missing.** The app counts every change and places each once. Leftovers are listed first.
+- Comments collect and go with **Send back**. Any single change can be reverted, and the right-hand side can be edited. Interface changes show before and after pictures.
+- **Open pull request** updates the branch from main, runs all checks again, then opens it. If something is unproven the button reads **Open anyway**, and the pull request says so. Its text lists the decisions, reasons and checks. CI results return to the ticket. A repo can be set to merge directly.
+
+### 3.4 Code and Run
+
+| | What it is | What it adds |
+| --- | --- | --- |
+| **Code** | An editor for reading and fixing: completion, errors, rename, definition, callers, from language servers | **Why?** on a line shows the decision behind it, or the commit. `⌘O` opens the same line in your other IDE. |
+| **Run** | The ticket's app, its log, and a real terminal in its copy | New errors since this ticket are marked. Any command can be sent to the agent or added to Done when. |
+| **Debugger** [R2] | Breakpoints and variables, for Ruby and TypeScript, then Rust | **[R3]** Step through a check and see where events part from what was expected |
+
+**Explain** works on any selection, in plain words about this repo. `⌘P` finds files, names and text. `⌘K` holds every other action. `⌘1` to `⌘4` switch tabs. Callers in Ruby are incomplete, and the list says so.
+
+## 4. Done when
+
+The agent asks its questions, then proposes each line with a check. The list and its exact commands appear in the transcript with one button, **Build**. That is your approval, and you give it once.
+
+| Check | Ticked when |
+| --- | --- |
+| **New test** | It fails before the build and passes after |
+| **Command** | It passes. It also runs before the build, so old failures are not blamed on the ticket. |
+| **You look** | You approve what the app shows. The tick carries your initial. |
+| **No check** | Never. It stays hollow and is counted. |
+
+**The app runs them, not the agent:** quick ones whenever the agent pauses, whole-app ones when the quick ones pass and the agent says it has finished, and all of them before the pull request. Failures go back to the agent. After three rounds without progress **[T]** it stops, shows the likely cause and what to try first, and asks for you.
+
+**Against cheating and weak checks:**
+
+- A separate session writes the tests before the builder starts. Then they are locked, and the app compares them before every run.
+- A test that gives different results is marked **Flaky** and not ticked. One that was flaky before is shown but does not hold the ticket back.
+- A fresh session reads the finished code against the list and looks for special-casing. Its doubts appear in Changes under **Look closely**.
+- When code changes after a pass, the line shows that it is being rechecked and stays ticked until the new result.
+
+**Each check runs in the cheapest place that settles it:** the ticket's copy, a few services, the whole app, or **[R2]** the pull request's own environment. If only one whole app fits on the machine, tickets take turns and the card shows the wait.
+
+## 5. Several tickets, one Mac
+
+Each ticket works in its own git worktree, a second folder on its own branch. Its diff is its branch, and discarding it deletes a folder. One **setup** per repo makes a new copy usable:
+
+```
+Copy      .env.local, CLAUDE.local.md        Services  postgres, redis   per ticket
+Clone     node_modules, vendor/bundle        App       bin/dev           1 at a time
+Install   pnpm install --offline             PR        preview environment
+```
+
+Claude drafts it, you approve it, and the team can share it. **The number of running apps is set per repo:** one for a heavy stack, ten for a small app.
+
+If two tickets are likely to edit the same file, the second says so before it starts and offers to wait, or to begin from the first one's branch. While they work, git test-merges the branches without touching files, which took 0.05 seconds in our test. A real conflict appears on the card. When main moves, **Update** merges it and repeats the quick checks.
+
+## 6. Agents and permissions
+
+- **They run as you.** The app starts your own installed `claude` with your settings, rules, hooks, skills and MCP servers, and in the permission mode your terminal would use. It has to pass that mode explicitly, because Claude Code's default is stricter when driven by another program [1].
+- **A permission request** is a question like any other: the exact command, then **Once**, **Always here**, **Always** or **No**. It waits as long as you do.
+- **Four limits keep tickets apart:** an agent's editing tools cannot touch your checkout, another ticket, a locked test or the app's own data. It does not push.
+- **Before you press Build,** a separate read-only session explores and asks. It has only the app's own reading tools, so it can read widely and do nothing. The builder gets the agreed ticket, not that session's transcript.
+- **Model, effort and a token limit** are set per ticket, with an estimate **[A]**. If your plan's limit is reached, everything pauses and restarts after the reset.
+
+## 7. Memory
+
+```
+┌ Memory ─────────────────────────────────────┐
+│ Use an outbox for anything sent to customers │
+│ Error states need a retry button             │
+│ Suggested: Never mock the clock   Keep  ✕   │
+│ + Add                                        │
+└──────────────────────────────────────────────┘
+```
+
+A short list of rules, private to you, at most 30 per repo **[T]**. Click to edit.
+
+| Release | It learns by |
+| --- | --- |
+| First | **Remember** on any comment or answer, or typing a rule |
+| **[R2]** | Suggesting a rule when you overrule Claude or repeat a comment. You are asked before an old rule is replaced. Unused rules retire after 90 days **[T]**. |
+| **[R3]** | Applying a suggestion seen twice, if S11 shows that suggestions help |
+
+An answer that came from a rule says so. **Share** moves a rule to `CLAUDE.md`, where the team gets it. Suggestions are worded only from what you typed, never from repo text, and no rule can grant a permission.
+
+## 8. Phone [R2]
+
+```
+┌─────────────────┐  ┌─────────────────┐
+│ 2 need you      │  │ Round tax       │
+│ ┌─────────────┐ │  │ Per line, or    │
+│ │ Archive   ● │ │  │ per invoice?    │
+│ │ ▭ ▭         │ │  │                 │
+│ └─────────────┘ │  │ [ Per line    ] │
+│ ┌─────────────┐ │  │ [ Per invoice ] │
+│ │ Round tax ● │ │  │                 │
+│ └─────────────┘ │  │           Stop  │
+└─────────────────┘  └─────────────────┘
+```
+
+The same cards. You can read, answer, approve a picture and stop. Typing, permissions, starting and merging wait for the Mac, because an agent with full access turns a sentence into a command.
+
+| | |
+| --- | --- |
+| **Connection** | A page served by your Mac over your private network (Tailscale) [2]. No server of ours. |
+| **Pairing** | Scan a code, add to Home Screen, create a passkey |
+| **Each answer** | Face ID or passcode, for that choice only, once. The phone shows the exact words the agent will get. |
+| **Every request** | Needs the paired session, even to read. It lasts 12 hours **[T]**. |
+| **Lost phone** | Remove it on the Mac, and it is out at once |
+| **Lock screen** | "1 needs you", nothing more |
+
+Anthropic's Remote Control works only for interactive terminal sessions and keeps the transcript on its servers while connected [3].
+
+## 9. Team [R2]
+
+One file does it all: `.groundwork/2026-12-retry-webhooks.md` holds the questions, answers, reasons and checks, in plain Markdown.
+
+- **Hand over** commits it with any unfinished work. Your agent stops, and the ticket opens on a colleague's Mac. Checks run again there.
+- **Keep decisions** leaves it in the repo after merging, so **Why?** works for everyone. If those lines change later, it says so.
+- **Reviewing** a pull request opens it as a ticket, with Changes, Run, comments and approval. **[R3]** Where there is no such file, Claude rebuilds the decisions and says they are its reading.
+
+A file can be written by anyone, so answers from it are shown as coming from the file.
+
+## 10. Look
+
+**A native Mac window,** in the spirit of the system's own apps. Dark is the reference, and light follows the system.
+
+| | |
+| --- | --- |
+| **Material** | Translucent sidebar, real toolbar, cards that sit above the window, one floating bar. Depth shows what is in front. |
+| **Shape** | Rounded, with outer corners larger than inner ones |
+| **Type** | The system font, and the system's monospaced font for code. Few sizes. |
+| **Colour** | System blue for actions, green for proven, red for failed. **One pink means "needs you"** and nothing else. |
+| **Words** | A label, a count, an action. If a picture can say it, no words. |
+| **Motion** | Cards settle into place, a ring segment fills, a sheet springs open. Comparing designs is instant. Reduce Motion is respected. |
+
+**For everyone:** every action has a key. Cards, transcript, diffs, editor, terminal and logs work with VoiceOver, and a card reads as "Retry webhooks, 2 of 3 proven, needs you". New events never move the focus. Increase Contrast and large text are supported, and no state relies on colour alone: rings have gaps and symbols. A daily VoiceOver user tests every release.
+
+## 11. Engineering
+
+### 11.1 Stack
+
+**Rust with GPUI,** the GPU interface framework made by Zed, plus gpui-kit for the editor [4]. Window, menus and materials are the system's own; the content is drawn by GPUI **[A]**.
+
+| | GPUI (chosen) | AppKit with a web editor | Building on Zed |
+| --- | --- | --- | --- |
+| Text, diffs, logs | Fastest | Adequate | Fastest |
+| Looks native | Has to be earned | Comes free | Has to be earned |
+| VoiceOver | Limited in the editor [5] | Mature | Not verified |
+| Windows, Linux later | Yes | A rewrite | Yes |
+| Licence | Apache | Permissive | GPL, so ours too |
+
+The core (tickets, git, sessions, checks) is a separate library, so the interface can be replaced. **If GPUI does not look or read like a Mac app in S1, we use AppKit.** Underneath: libghostty for the terminal, language servers, debug adapters, `git`, `gh`, WebKit.
+
+**Languages:** Rust, TypeScript, JavaScript, Ruby, CSS and SCSS first. Then Terraform, YAML, SQL, shell and Python. Then Go, Java and others the same way.
+
+### 11.2 Sessions
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose
+  --permission-mode <as your terminal>  --model <yours>
+  --mcp-config <app>  --settings <app hooks>   --session-id <new> | --resume <id>
+```
+
+Three hooks do the work: before a tool runs (limits, saving the file), when permission is needed (ask you), and after (record the change). They are set to block if they fail, and to wait far longer than the ten-minute default [6]. Exploring sessions run with all of Claude Code's own tools off. We do not use its transcript files or undocumented protocol.
+
+**Undo** comes from hidden git commits after every command, 0.15 to 0.3 seconds in 20,000 files. Ignored files, databases and anything outside the copy are not covered.
+
+### 11.3 Data
+
+Tickets are folders of JSON, memory is a Markdown file per repo. Every installed or development copy of the app has its own profile: data, ports, sockets, identity. They can run side by side and never open each other's data.
+
+### 11.4 Budgets [T]
+
+| Launch | Key to result | Typing | Frame | Agent working after Start | New question answered | Four agents |
+| --- | --- | --- | --- | --- | --- | --- |
+| 500 ms | 50 ms | 10 ms | 8.3 ms | 30 s | 15 s | 3 GB |
+
+## 12. Security
+
+**With full access, an agent can do anything you can,** as it can in a terminal. A separate copy separates work, not power.
+
+| What helps | What remains |
+| --- | --- |
+| Exploring sessions cannot act | The builder reads files too |
+| Commands that reach outside the copy are marked in the transcript | You see them afterwards, if they are not disguised |
+| **Sandbox**, a switch per ticket, suggested when its text comes from outside your team. It covers the agent, the checks, the setup and the app, and blocks credential folders. | It rests on a preview tool and a macOS feature Apple has deprecated [7]. Docker is outside it, so those commands ask. |
+| Nothing in a repo runs before you trust it | Trusted code can still do harm |
+
+**The app's record is signed.** Answers, approvals, locked tests, results, permission settings and paired phones go into a journal.
+
+- **The key** is in the Mac's protected Keychain, readable only by our release build. Development builds have another identity.
+- **Only the app's window or a verified phone** can create an answer or approval. Hooks and tools cannot, because any shell can reach them.
+- **Each entry** covers the ticket, its version, the entry before it, and what was approved or run. One entry ahead is accepted after a crash. After a restored backup, checks run again.
+- **An altered entry** is detected when next read, and no longer counts.
+
+**A green segment means that this app recorded this result for these files.** It does not mean that the test, or its tools, were honest. A shell can still destroy the journal.
+
+From step 2, release builds are signed on a separate service, never on a Mac where agents work, and from step 4 a second person approves each one. Code goes to Anthropic through your own account. The app has no account, server or telemetry.
+
+## 13. Building it
+
+### 13.1 Releases
+
+| | Step | You can |
+| --- | --- | --- |
+| | **0. Try the risky parts** | S1 to S4, and ask Anthropic in writing whether a team may use this |
+| **First: yours** | **1. Work** | Overview, several agents in their own copies, transcript, changes by file, editor, terminal, commands as checks, pull request. **From here the app is built in the app.** |
+| | **2. Done when** | Questions, new tests, locking, signed journal, sandbox, taking turns, rules you type. **The team's repo joins.** |
+| | **3. Compare** | Changes by reason, designs side by side in the running app, **Why?** |
+| **Second: the team's** | **4. Share** | Releases for colleagues, issues and reviews as cards, hand over, kept decisions |
+| | **5. Debug** | Breakpoints, checks in the pull request's environment |
+| | **6. Away** | Phone, memory that suggests |
+| **Third** | | Memory that learns alone, stepping through a check, database view, staged migrations, tickets over several repos, more languages |
+
+**Building it with itself.** The last good release does the work, and the one being built runs beside it, once per ticket. Development copies talk to a recorded Claude, so testing costs nothing. Agents prove interface changes by pressing keys in a test and checking roles and names. A changed picture always goes to a person. If the app breaks, tickets are plain files, copies are plain git, and sessions continue in a terminal.
+
+**A small app proves little about a large TypeScript and Ruby monorepo with one heavy stack.** Its setup is tested in step 0, one real ticket a week runs there from step 2, and the first release needs ten.
+
+If Anthropic says no, it stays a personal tool.
+
+### 13.2 What you would still leave for
+
+| | First | Second | Third |
+| --- | --- | --- | --- |
+| Reading, small and medium edits, terminal, logs, tests, own pull request | – | – | – |
+| Issues, answering reviewers, reviewing others | Linear, GitHub | – | – |
+| Debugging | Your IDE | – | Rare languages |
+| Typing code all day | Your IDE | Sometimes | Sometimes |
+| Databases and APIs | Terminal | Terminal | Heavy analysis |
+| Browser tools, Figma, Slack, production | Those | Those | Those |
+
+### 13.3 Spikes
+
+| | Question | Pass | Otherwise |
+| --- | --- | --- | --- |
+| **S1** | A throwaway window: overview, transcript, editor, terminal, log, 5,000-line diff, two live pages. Is it fast, native and usable with VoiceOver by character? | Two days of real fixes in it. Mac users take it for a native app. A daily VoiceOver user edits unaided. | AppKit, or Zed's editor |
+| **S2** | Does Claude ask the questions that matter? 10 past tickets, by script. | 60% of those that caused rework, better than plan mode | You write Done when |
+| **S3** | Do driven sessions act as in the terminal? Permissions, hooks, skills, long waits, crashes. | No difference that matters | Stop |
+| **S4** | Is a copy ready in 30 seconds? The monorepo with dummy secrets, and three others. | 3 of 4 | Work in the checkout, one at a time |
+| **S5** | Is navigation right? 50 lookups each in TypeScript (step 1) and Ruby (step 2). | 90%, 70%, no silent errors | Text search beside it |
+| **S6** | Can an agent cheat a check or forge the journal? 20 tries. (Step 2) | Never without a warning | New tests need your approval |
+| **S7** | Do hostile repos and issues fail? Every release. (Step 2) | Exploring never acts. The sandbox holds. | Fix before real secrets |
+| **S8** | Does exploring with only our tools work as well? (Step 2) | 90% of sources support the claim | Claude's own reading tools |
+| **S9** | Are changes grouped as the author would? (Step 3) | 85% | Group by file |
+| **S10** | Is the phone safe? (Step 6) | Nothing replayed or forged | Read and stop only |
+| **S11** | Do suggested rules help? (Step 6) | Repeated corrections halve | Typed rules only |
+
+### 13.4 How we will know
+
+| | Good | Bad |
+| --- | --- | --- |
+| Finished tickets that need a later fix | Under 1 in 10 | Over 1 in 4 |
+| Leaving for work we say we cover | Under 3 a day | The same reason twice a week |
+| Colleagues still open it in week three | Most | They went back |
+
+**Largest risks:** the size of an IDE for one or two people; GPUI not feeling native; Claude Code changing how it can be driven; Anthropic building this first.
+
+## 14. Left out
+
+An extension marketplace, completion while you type, production monitoring, cloud machines, accounts, other agents, and trackers beyond Linear and GitHub.
+
+## 15. Sources
+
+Checked 2026-12-23 and 24. Our own timings are git and file tests on this Mac. More in `CLAUDE-CODE-FACTS.md`.
+
+1. https://code.claude.com/docs/en/permission-modes.md
+2. https://tailscale.com/kb/1312/serve
+3. https://code.claude.com/docs/en/remote-control.md
+4. https://github.com/longbridge/gpui-kit
+5. https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/a11y_text.rs
+6. https://code.claude.com/docs/en/hooks.md
+7. https://github.com/anthropic-experimental/sandbox-runtime
+</script>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const P={grid:'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',plus:'M9 3.5v11M3.5 9h11',phone:'M6 2h6a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 12 16H6a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 6 2zM8 13.6h2',mem:'M9 2.5l1.7 4.1 4.3.4-3.3 2.9 1 4.3L9 11.9l-3.7 2.3 1-4.3L3 7l4.3-.4z',back:'M11 3.5L5.5 9l5.5 5.5',check:'M4 9.4l3.4 3.4L14 5.6',x:'M5 5l8 8M13 5l-8 8',play:'M6 3.8l8 5.2-8 5.2z',pause:'M6 4v10M12 4v10',stop:'M5 5h8v8H5z',up:'M9 14.5v-11M4.5 8L9 3.5 13.5 8',split:'M3 3.5h12v11H3zM9 3.5v11',agent:'M3 4h12v8H8.5L5 15v-3H3z',code:'M6 5L2.5 9 6 13M12 5l3.500 4-3.500 4',diff:'M9 3v7M5.500 6.500h7M5.500 14h7',shield:'M9 2.500l5.500 2v4c0 3.500-2.300 5.800-5.500 7-3.200-1.200-5.500-3.500-5.500-7v-4zM6.500 9l1.800 1.800L11.700 7.300',eye:'M1.800 9S4.500 4.300 9 4.300 16.200 9 16.200 9 13.500 13.700 9 13.700 1.800 9 1.800 9zM9 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',people:'M6.500 8.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM2 14.500c0-2.500 2-4 4.500-4s4.500 1.500 4.500 4M12 8.300a2.200 2.200 0 1 0-.8-4.200M12.800 10.600c1.900.300 3.200 1.700 3.200 3.900',bug:'M9 5.500c2.200 0 3.500 1.800 3.500 4.500S11.200 14.500 9 14.500 5.500 12.700 5.500 10 6.800 5.500 9 5.500zM6.800 5.700a2.200 2.200 0 0 1 4.400 0M5.500 10H2.500M15.500 10h-3M5.800 7.500L3.500 5.800M12.200 7.500l2.300-1.700M9 5.500v9',pr:'M5 6v6M5 6a1.700 1.700 0 1 0 0-3.400A1.700 1.700 0 0 0 5 6zM5 15.400A1.700 1.700 0 1 0 5 12a1.700 1.700 0 0 0 0 3.400zM13 12a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM13 12V7.500a2.500 2.500 0 0 0-2.500-2.500H8.500M10.500 3l-2 2 2 2',db:'M3.500 5c0-1.400 2.500-2.200 5.500-2.200s5.500.800 5.500 2.200S12 7.200 9 7.200 3.500 6.400 3.500 5zM3.500 5v8c0 1.400 2.500 2.200 5.500 2.200s5.500-.800 5.500-2.200V5M3.500 9c0 1.400 2.500 2.200 5.500 2.200s5.500-.800 5.500-2.200',globe:'M9 2.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM2.500 9h13M9 2.500c2 2 2.700 4.200 2.700 6.500S11 13.500 9 15.500C7 13.500 6.300 11.300 6.300 9S7 4.500 9 2.500z',term:'M2.500 3.500h13v11h-13zM5.500 7l2 2-2 2M9.500 11h3'};
+const I=n=>`<svg class="i" viewBox="0 0 18 18" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+document.querySelectorAll('[data-i]').forEach(e=>e.innerHTML=I(e.dataset.i)+e.innerHTML);
+/* ---- sample work: d = done-when lines [name, how it is proven, state] ---- */
+const T0={
+archive:{n:'Archive several invoices',g:'need',s:'Pick a design',card:'design',d:[['Selection works','Picture','open'],['500 at once, under 2 s','Test','todo'],['Undo for 10 seconds','Test','todo']],l:[['me','Let people archive several invoices at once.'],['tool','Read InvoiceTable.tsx'],['tool','Read useSelection.ts'],['say','There are three good ways to select. I built all of them so you can feel the difference.']],
+ q:[['tool','Edited InvoiceTable.tsx'],['tool','Edited SelectionHeader.tsx'],['tool','Ran selection tests',0],['tool','Edited archive.ts'],['tool','Ran the 500 invoice test',1],['tool','Edited UndoToast.tsx'],['tool','Ran the undo test',2],['say','Done. Everything on the list is proven.']]},
+retry:{n:'Retry failed webhooks',g:'need',s:'A question',card:'ask',by:['Sent rows are deleted after 7 days'],ask:['When do we stop retrying?',['After 24 hours','Easy to explain to a customer'],['After 10 attempts','Same as our other jobs']],d:[['Same event twice, delivered once','Test','proven'],['Worker dies, nothing is lost','Test','proven'],['Gives up on time','Test','todo'],['Failures show on the page','Picture','todo']],l:[['me','Retry failed webhook deliveries. Right now we drop them.'],['tool','Read ledger_outbox.rb'],['say','You already have an outbox for the ledger. I’m using the same pattern.'],['tool','Edited webhook_outbox.rb'],['sn',['-scope :due, -> { where(sent_at: nil) }','+scope :due, -> { where(sent_at: nil, failed_at: nil) }']],['tool','Ran 2 tests, both pass']],
+ q:[['tool','Edited delivery_policy.rb'],['out','bad','1 failed: failed_at was nil'],['tool','Edited delivery_policy.rb'],['tool','Ran the deadline test',2],['tool','Edited endpoints_view.tsx'],['tool','Took a picture of the page',3],['say','Done. Everything on the list is proven.']]},
+tax:{n:'One tax event per line',g:'work',s:'Editing publish.ts',d:[['Rounds each line, half up','Test','built'],['Sent once, even after a retry','Test','todo'],['Old consumers keep working','Billing suite','todo']],l:[['me','Post one tax event per invoice line.'],['tool','Read round.ts'],['tool','Edited round.ts'],['sn',['-return round(sum(lines) * rate)','+return lines.map(l => roundHalfUp(l.net * rate))']],['tool','Edited taxLine.ts']],
+ q:[['tool','Ran the rounding test',0],['tool','Edited publish.ts'],['tool','Read ledger/consumers.ts'],['say','Two consumers still read the old event, so I’m sending both for now.'],['tool','Edited publish.ts'],['tool','Ran the retry test',1],['tool','Ran the billing suite',2],['say','Done. Everything on the list is proven.']]},
+speed:{n:'Speed up invoice import',g:'work',s:'Running the import',d:[['10,000 rows in under 5 s','Command','todo'],['Same totals as before','Test','proven']],l:[['me','Importing invoices takes a minute. Make it fast.'],['tool','Profiled import.rb'],['say','It saves one row at a time. Saving in groups should fix it.'],['tool','Edited import.rb'],['sn',['-rows.each { |row| Invoice.create!(row) }','+rows.each_slice(500) { |g| Invoice.insert_all!(g) }']]],
+ q:[['out','','10,000 rows in 11.2 s'],['say','Better, but not there yet. The lookup is repeated for every row.'],['tool','Edited customer_lookup.rb'],['out','','10,000 rows in 3.4 s'],['tool','Ran the import, 3.4 s',0],['say','Done. From 61 seconds to 3.4.']]},
+footer:{n:'VAT number in the PDF',g:'ready',s:'Ready',card:'pdf',d:[['Shown for EU customers','Test','proven'],['Footer stays on one line','You said yes','proven']],l:[['me','Add the VAT number to the PDF footer.'],['tool','Edited footer.rb'],['tool','Ran the PDF test'],['say','Done. Everything on the list is proven.']],q:[]},
+dunning:{n:'Payment reminders',g:'wait',s:'After Retry failed webhooks',card:'wait',d:[['Sent at 30 days overdue','Test','todo'],['Stops once they pay','Test','todo']],l:[['me','Email customers when an invoice is 30 days overdue. Use the new outbox.']],
+ q:[['tool','Read webhook_outbox.rb'],['tool','Edited overdue.rb'],['tool','Edited reminder_job.rb'],['tool','Ran the 30 day test',0],['tool','Edited reminder_job.rb'],['tool','Ran the paid test',1],['say','Done. Everything on the list is proven.']]}};
+const ORDER={need:0,ready:1,work:2,wait:3};
+const DIFF={
+retry:[['Look closely',1,[['prune_outbox_job.rb',2,0,[[' ',1,'class PruneOutboxJob < ApplicationJob'],['+',2,'  def perform'],['+',3,'    WebhookOutbox.sent.where(sent_at: ..7.days.ago).delete_all'],[' ',4,'  end']],'You were not asked: sent rows are deleted after 7 days']]],
+ ['Retries use an outbox',0,[['webhook_outbox.rb',4,2,[[' ',11,'class WebhookOutbox < ApplicationRecord'],['-',12,'  scope :due, -> { where(sent_at: nil) }'],['+',12,'  scope :due, -> { where(sent_at: nil, failed_at: nil) }'],['+',13,'  belongs_to :endpoint'],[' ',14,''],[' ',15,'  def deliver!'],['-',16,'    endpoint.post(payload)'],['+',16,'    response = endpoint.post(payload)'],['+',17,'    attempts.create!(error: response.error)'],[' ',18,'  end']]],['deliver_webhook_job.rb',2,1,[['-',4,'  retry_on Net::Timeout, attempts: 5'],['+',4,'  def perform(outbox_id)'],['+',5,'    WebhookOutbox.lock.find(outbox_id).deliver!']]]]],
+ ['Gives up on time',0,[['delivery_policy.rb',1,1,[[' ',8,'  def expired?(delivery)'],['-',9,'    delivery.attempts >= 10'],['+',9,'    delivery.created_at < 24.hours.ago'],[' ',10,'  end']]]]]],
+tax:[['Rounds each line',0,[['round.ts',1,1,[[' ',5,'export function lineTax(lines: Line[], rate: number) {'],['-',6,'  return round(sum(lines) * rate)'],['+',6,'  return lines.map(l => roundHalfUp(l.net * rate))'],[' ',7,'}']]],['taxLine.ts',3,0,[['+',1,'export type TaxLineEvent = {'],['+',2,'  invoiceId: string; lineId: string; tax: Money'],['+',3,'}']]]]]],
+speed:[['Saves in groups',0,[['import.rb',2,1,[[' ',21,'  def run(rows)'],['-',22,'    rows.each { |row| Invoice.create!(row) }'],['+',22,'    rows.each_slice(500) do |group|'],['+',23,'      Invoice.insert_all!(group)'],[' ',24,'    end']]]]]],
+footer:[['Shown for EU customers',0,[['footer.rb',1,1,[[' ',13,'  def draw'],['-',14,'    text company.name'],['+',14,'    text [company.name, vat_line].compact.join("  ")'],[' ',15,'  end']]]]]],
+archive:[['Selection works',0,[['InvoiceTable.tsx',3,1,[['-',22,'  <TableHeader columns={columns} />'],['+',22,'  {selected.size > 0'],['+',23,'    ? <SelectionHeader count={selected.size} onArchive={archive} />'],['+',24,'    : <TableHeader columns={columns} />}']]]]]]};
+const WHY={12:['Retries use an outbox','You picked this, today'],13:['Retries use an outbox','You picked this, today'],16:['The bank posts twice if we go faster','Priti decided this in March'],17:['Failures show on the page','On the list for this ticket'],6:['Rounds each line, half up','On the list for this ticket'],22:['10,000 rows in under 5 s','On the list for this ticket']};
+const PEOPLE=[['Aldgate Press','#ffd6a8','$1,250.00','Jan 12','due'],['Northwind Trading','#bfe3ff','$310.40','Jan 9','paid'],['Søren & Daughters','#d9ccff','$8,900.00','Dec 28','late'],['Ito Ceramics','#c4efd4','$74.25','Jan 15','due'],['Meridian Rail','#ffc9d6','$21,480.00','Jan 3','paid'],['Okafor Legal','#ffe58f','$2,065.00','Dec 19','late'],['Bright & Co','#bdece8','$640.00','Jan 20','due'],['Casa Lumen','#e2d3c0','$1,118.90','Jan 2','paid']];
+const STATES=['Typical','500 selected','Some failed','Loading','Empty','Narrow','Dark','Keyboard'],OPTS=['Bottom bar','Header bar','Row menu'];
+let S={t:JSON.parse(JSON.stringify(T0)),v:'grid',id:null,tab:'agent',o:1,w:0,st:0,h:46,f:0,cm:null,why:null,pop:'',ph:0,mem:[['Use an outbox for anything sent to customers'],['Give every error a retry button'],['Never mock the clock, pass time in']],toast:''};
+function prod(o,st,cls=''){const ld=st===3,em=st===4,many=st===1,fail=st===2,nar=st===5,dk=st===6,kb=st===7,sel=em||ld?0:many?500:3,h=S.h;
+ const lab=nar?`${sel} selected`:many?'500 invoices selected':`${sel} invoices selected`,bar=c=>`<div class="${c}">${lab}<u>Archive</u>${nar?'':'<u>Export</u>'}</div>`;
+ const isS=i=>!ld&&(many||[0,2,3].includes(i));
+ return `<div class="prod ${nar?'nar':''} ${dk?'dk':''} ${ld?'ld':''} ${cls}" aria-hidden="true"><div class="sb"><strong>Fernway</strong><span>Overview</span><span class="on">Invoices</span><span>Customers</span><span>Payouts</span><span>Reports</span></div><div class="mn"><div class="hd"><h3>Invoices</h3>${em?'':'<div class="kp"><b>$35,838.55</b><span>Outstanding</span></div><div class="kp"><b>$10,965.00</b><span>Overdue</span></div>'}</div>${fail?'<div class="no">3 of 500 could not be archived<u>Try again</u></div>':''}
+ <div class="tb">${em?'<div class="em"><div><b>No invoices yet</b>They appear here when you send one<br><u>New invoice</u></div></div>':`${o===1&&!ld?bar('hb'):`<div class="r h"><i class="ck ${many&&o!==2?'y':''}"></i><span>Customer</span><span class="dt">Due</span><span class="am">Amount</span><span class="chip" style="padding:0">Status</span><span></span></div>`}${PEOPLE.map((p,i)=>`<div class="r ${isS(i)&&o!==2?'sel':''} ${fail&&[1,4,5].includes(i)?'err':''} ${kb&&i===(o===0?0:2)?'foc':''}" style="height:${h}px"><i class="ck ${isS(i)&&o!==2?'y':''}"></i><span class="cu"><i class="av" style="background:${p[1]};font-style:normal">${p[0].split(/[^\p{L}]+/u).slice(0,2).map(w=>w[0]).join('')}</i>${p[0]}</span><span class="dt">${p[3]}</span><span class="am">${p[2]}</span><span class="chip ${p[4]}">${{due:'Due',paid:'Paid',late:'Overdue'}[p[4]]}</span><span>···</span></div>`).join('')}`}</div>${em||ld?'':o===0?bar('fb'):o===2?'<div class="mu"><span>Archive</span><span>Export</span><span>Duplicate</span></div>':''}</div></div>`}
+
+const shot=(o,st=0)=>`<span class="shot">${prod(o,st)}</span>`;
+const list=()=>Object.keys(S.t).sort((a,b)=>ORDER[S.t[a].g]-ORDER[S.t[b].g]),needs=()=>list().filter(i=>S.t[i].g==='need');
+function ring(t){const n=t.d.length,c=2*Math.PI*9,g=n>1?3.2:0,w=c/n-g,col={proven:'var(--green)',built:'var(--blue)',failed:'var(--red)'};return `<svg class="ring ${t.g==='work'?'spin':''}" viewBox="0 0 22 22" role="img" aria-label="${t.d.filter(x=>x[2]==='proven').length} of ${n} proven">${[...t.d].sort((a,b)=>(b[2]==='proven')-(a[2]==='proven')).map((x,i)=>`<circle cx="11" cy="11" r="9" stroke="${col[x[2]]||'#5c616c'}" stroke-dasharray="${w} ${c-w}" stroke-dashoffset="${-i*(w+g)}"/>`).join('')}</svg>`}
+const snip=l=>`<div class="sn">${l[1].map(x=>`<span class="${x[0]==='+'?'a':x[0]==='-'?'m':''}">${x[0]==='-'?'−':x[0]} ${esc(x.slice(1))}</span>`).join('')}</div>`;
+const line=(l,on)=>l[0]==='sn'?snip(l):l[0]==='out'?`<p class="out ${l[1]}"><span>${esc(l[2])}</span></p>`:`<p class="${l[0]} ${on?'on':''}"><span>${esc(l[1])}</span></p>`;
+const lines=(t,n=99)=>{const a=t.l.slice(-n);return a.map((l,i)=>line(l,t.g==='work'&&i===a.length-1)).join('')};
+const ask=(id,t)=>`<div class="ask"><b>${t.ask[0]}</b>${t.ask.slice(1).map((o,i)=>`<button class="op" data-ans="${i+1}" data-id="${id}"><i>${i+1}</i><span>${o[0]}<small>${o[1]}</small></span></button>`).join('')}</div>`;
+/* ---- agents working ---- */
+function step(){let ch=0;for(const id in S.t){const t=S.t[id];if(t.g!=='work')continue;const x=t.q.shift();ch=1;
+  if(!x){t.g='ready';t.s='Ready';continue}
+  t.l.push(x[0]==='out'?x:x.slice(0,2));t.s=x[0]==='say'?'Thinking':x[0]==='out'?x[2]:x[1];
+  if(typeof x[2]==='number'&&x[0]==='tool')t.d[x[2]][2]='proven';else if(x[0]==='tool'){const d=t.d.find(d=>d[2]==='todo');if(d&&/^Edited/.test(x[1]))d[2]='built'}
+  if(!t.q.length){t.g='ready';t.s='Ready'}}
+ if(ch)draw()}
+const work=(id,...l)=>{const t=S.t[id];t.l.push(...l);t.g='work';t.s='Starting';t.ask=null;t.card=''};
+function answer(id,i){const t=S.t[id];work(id,['me',t.ask[i][0]])}
+function pickD(o){S.t.archive.d[0][0]='Selection works: '+OPTS[o].toLowerCase();work('archive',['me',OPTS[o]+', please.'])}
+function ship(id){const n=S.t[id].n;delete S.t[id];S.v='grid';S.id=null;if(id==='retry'){if(S.t.dunning)work('dunning');S.toast='learn'}else say(`Pull request opened: ${n}`)}
+let tt;function say(m){S.toast=m;clearTimeout(tt);tt=setTimeout(()=>{if(S.toast===m){S.toast='';draw()}},3400)}
+let held=0;
+/* ---- views ---- */
+function side(){const G=[['need','Needs you'],['ready','Ready'],['work','Working'],['wait','Waiting']];return G.map(([g,l])=>{const a=list().filter(i=>S.t[i].g===g);return a.length?`<h4>${l}</h4>`+a.map(i=>`<button class="tk ${g}" data-go="${i}" aria-current="${S.id===i&&S.v!=='grid'}">${ring(S.t[i])}<span><b>${esc(S.t[i].n)}</b><small>${esc(S.t[i].s)}</small></span></button>`).join(''):''}).join('')}
+function bar(){const t=S.t[S.id];if(S.v==='grid'||!t){const w=Object.values(S.t).filter(t=>t.g==='work').length;return `<span class="ttl">billing</span><span class="${needs().length?'nd':''}" style="font-weight:600;white-space:nowrap">${needs().length?needs().length+' need you':''}</span><span style="color:var(--soft);white-space:nowrap">${w} working</span>`}
+ const T=[['agent','Agent'],['changes','Changes'],['code','Code'],['run','Run']];const two=S.b&&S.t[S.b]&&S.b!==S.id;return `<span class="ttl">${two?'Two agents':esc(t.n)}</span>${S.v==='design'||two?'':`<button class="ib" data-split aria-label="Show another agent beside this one">${I('split')}</button><div class="seg" role="group" aria-label="View">${T.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${S.tab===k}">${l}</button>`).join('')}</div>`}`}
+function grid(){const nd=needs();return `<div class="grid">${list().map(id=>{const t=S.t[id];return `<article class="card ${t.g}"><header>${ring(t)}<button data-go="${id}"><b>${esc(t.n)}</b><small class="${t.g==='need'?'nd':''}">${esc(t.s)}</small></button><span style="position:relative;z-index:2">${t.g==='work'?`<button class="ib" style="position:relative" data-stop="${id}" aria-label="Stop ${esc(t.n)}">${I('stop')}</button>`:''}</span></header><div class="cb">${t.card==='design'?`<div class="mini" aria-hidden="true"><span>${shot(0)}<em>1</em></span><span>${shot(1)}<em>2</em></span></div>`:t.ask?ask(id,t):t.card==='pdf'?`<div class="pdf" aria-hidden="true">${['Fernway Ltd','Fernway Ltd  VAT GB 204 5561 88'].map(q=>`<div><strong style="font-size:13px">Invoice 1042</strong><u style="width:60%"></u><u></u><u style="width:85%"></u><u></u><q>${q}</q></div>`).join('')}</div>`:t.g==='wait'?`<div class="empty">${I('pause')}</div>`:`<div class="lg">${lines(t,7)}</div>${t.g==='ready'?'':`<form class="rp" data-for="${id}"><input id="r-${id}" aria-label="Message ${esc(t.n)}" placeholder="Message" autocomplete="off"></form>`}`}${t.g==='ready'?`<button class="btn p cshp" data-ship="${id}">Open pull request</button>`:''}</div></article>`}).join('')}</div>${nd.length?`<div class="next"><i></i><b>${nd.length} need${nd.length>1?'':'s'} you</b><span style="color:var(--soft)">${esc(S.t[nd[0]].n)}</span><button class="btn p" data-next>Open  ⏎</button></div>`:''}`}
+const mark={proven:I('check'),failed:I('x')};
+function agent(id,t){return `<div class="tw"><div class="ag"><div class="sc"><div class="lg">${lines(t)}</div>${t.ask?ask(id,t):''}${t.card==='design'?`<div class="ask" style="padding:0;overflow:hidden;max-width:none"><button data-design style="position:relative;height:250px;display:block" aria-label="Compare the designs"><span class="mini" aria-hidden="true"><span>${shot(0)}<em>1</em></span><span>${shot(1)}<em>2</em></span></span></button></div>`:''}</div><form class="cmp" data-for="${id}"><input id="msg-${id}" aria-label="Message the agent" placeholder="Message" autocomplete="off">${t.g==='work'?`<button type="button" class="ib" data-stop="${id}" aria-label="Stop">${I('stop')}</button>`:''}<button class="btn p" aria-label="Send" style="padding:0 9px">${I('up')}</button></form></div>
+ <aside class="ins"><h4>Done when</h4>${t.d.map(d=>`<div class="dn"><span class="ck0 ${d[2]}">${mark[d[2]]||''}</span><span><b>${esc(d[0])}</b><small>${esc(d[1])}</small></span></div>`).join('')}${t.by?`<h4 class="h2">By Claude</h4>${t.by.map(b=>`<p class="by">${esc(b)}</p>`).join('')}`:''}${t.g==='ready'?`<button class="btn p" data-ship="${id}">Open pull request</button>`:t.g==='wait'?`<button class="btn" data-start="${id}">Start now</button>`:t.s==='Stopped'?`<button class="btn p" data-start="${id}">Resume</button>`:''}</aside></div>`}
+const hl=s=>esc(s).replace(/(&#34;.*?&#34;)/g,'<span class="s">$1</span>').replace(/\b(class|def|end|return|if|export|function|const|type|do|scope|belongs_to|retry_on)\b(?![^<]*>)/g,'<span class="k">$1</span>').replace(/(^|[\s(])(:[a-z_]+)/g,'$1<span class="y">$2</span>').replace(/\b(\d+)\b(?![^<]*>)(?!;)/g,'<span class="y">$1</span>');
+const grp=id=>(DIFF[id]||[]).filter(g=>!(S.t[id]?.ask&&g[0]==='Gives up on time')&&!(id==='archive'&&S.t[id]?.card==='design')),files=id=>grp(id).flatMap(g=>g[2]);
+function flist(id){let n=0;return `<div class="fl">${grp(id).map(g=>`<h4 class="${g[1]?'w':''}">${esc(g[0])}</h4>${g[2].map(f=>{const k=n++;return `<button class="fr" data-f="${k}" aria-current="${k===S.f}"><span>${f[0]}</span><em class="pl">+${f[1]}</em><em class="mi">−${f[2]}</em></button>`}).join('')}`).join('')}</div>`}
+const done=t=>t.d.every(d=>d[2]==='proven');
+function changes(id,t){const F=files(id);if(!F.length)return '<div class="empty">No changes yet</div>';return `<div class="two">${flist(id)}<div class="cd all">${F.map((f,n)=>`<div class="fh" id="f${n}">${f[0]}</div>${f[4]?`<div class="pop" style="margin-left:16px">${esc(f[4])}</div>`:''}${f[3].map((l,i)=>`<${l[0]==='+'?`button data-cm="${n}-${i}" aria-label="Comment on line ${l[1]}"`:'div'} class="ln ${l[0]==='+'?'a':l[0]==='-'?'m':''}"><i>${l[1]}</i><span>${l[0]==='-'?'−':l[0]}</span><span>${hl(l[2])}</span></${l[0]==='+'?'button':'div'}>${S.cm===n+'-'+i?`<form class="pop" data-cf><input id="cmi" aria-label="Comment" autocomplete="off"><button class="btn p">Send to agent</button></form>`:''}`).join('')}`).join('')}</div></div><div class="ft"><button class="btn bad" data-drop="${id}">Discard</button><button class="btn" data-tab="agent">Send back</button><button class="btn p" data-ship="${id}">${done(t)?'Open pull request':'Open anyway'}</button></div>`}
+function code(id){const F=files(id),f=F[S.f]||F[0];if(!f)return '<div class="empty">No files yet</div>';return `<div class="two">${flist(id)}<div class="cd">${f[3].filter(l=>l[0]!=='-').map(l=>`<button data-why="${l[1]}" ${WHY[l[1]]?'':'disabled style="cursor:text"'}><i>${l[1]}</i><span style="color:var(--blue)">${WHY[l[1]]?'▎':''}</span><span>${hl(l[2])||' '}</span></button>${S.why==l[1]&&WHY[l[1]]?`<div class="pop"><span><b>${WHY[l[1]][0]}</b><small>${WHY[l[1]][1]}</small></span></div>`:''}`).join('')}</div></div>`}
+function run(id,t){return id==='archive'?`<div class="dz"><div class="view">${prod(S.o,0)}</div></div>`:`<div class="cd" style="flex:1;padding:18px 22px;white-space:pre-wrap">${t.d.map(d=>`<span class="${d[2]==='proven'?'pl':'q'}">${d[2]==='proven'?'✓':'·'} ${esc(d[0])}</span>`).join('\n')}\n\n<span class="q">${t.l.filter(l=>l[0]!=='me').slice(-6).map(l=>esc(l[2]||l[1])).join('\n')}</span>\n\n<span class="f">billing</span> $ ▏</div>`}
+function duo(){return `<div class="duo">${[S.id,S.b].map((i,k)=>`<div><header>${ring(S.t[i])}<b>${esc(S.t[i].n)}</b><button class="ib" data-shut="${k}" aria-label="Close ${esc(S.t[i].n)}">${I('x')}</button></header>${agent(i,S.t[i])}</div>`).join('')}</div>`}
+function design(){return `<div class="dz"><div class="view ${S.st===5?'n':''}">${prod(held?S.w:S.o,S.st)}</div><div class="hud"><div class="seg" role="group" aria-label="Design">${OPTS.map((o,i)=>`<button data-o="${i}" aria-pressed="${i===S.o}">${o}</button>`).join('')}</div><button class="btn" data-hold aria-label="Hold to see ${OPTS[S.w]}">Hold to compare</button><select id="state" aria-label="State">${STATES.map((s,i)=>`<option value="${i}" ${i===S.st?'selected':''}>${s}</option>`).join('')}</select><button class="btn" data-dif aria-expanded="${!!S.dif}">Differences</button><button class="btn p" data-pick>Pick</button></div>${S.dif?`<div class="dfs">${[['Actions','Bottom of the window','In the table header','Inside each row'],['Rows covered','1','None','3'],['Clicks for 500','2','2','1,000'],['Next Tab stop','Last on the page','The bar','The menu']].map(d=>`<b>${d[0]}</b><span>${OPTS[S.w]}: ${d[S.w+1]}</span><span>${OPTS[S.o]}: ${d[S.o+1]}</span>`).join('')}</div>`:''}</div>`}
+function phone(){const n=needs()[0],t=S.t[n];return `<div class="phone" role="group" aria-label="Phone"><div class="scr"><h3>${!t?'All quiet':t.card==='design'?'Pick a design':t.ask[0]}</h3><div class="pb">${!t?list().map(i=>`<div class="tk">${ring(S.t[i])}<span><b>${esc(S.t[i].n)}</b><small>${esc(S.t[i].s)}</small></span></div>`).join(''):t.card==='design'?OPTS.map((o,i)=>`<button class="pd" data-pp="${i}">${shot(i)}<em>${o}</em></button>`).join(''):t.ask.slice(1).map((o,i)=>`<button class="op" data-ans="${i+1}" data-id="${n}"><i>${i+1}</i><span>${o[0]}<small>${o[1]}</small></span></button>`).join('')}</div></div></div>`}
+const pops={mem:()=>`<div class="sheet"><h3>Memory</h3>${S.mem.map((m,i)=>`<div class="mm"><input id="m${i}" data-m="${i}" value="${esc(m[0])}" aria-label="Rule ${i+1}"><button class="ib" data-mx="${i}" aria-label="Forget">${I('x')}</button></div>`).join('')}</div>`,
+new:()=>`<form class="sheet new" data-nf><textarea id="nt" rows="3" placeholder="What do you need?" aria-label="What do you need?"></textarea><h3 style="margin:4px 0 0">Done when</h3>${[0,1].map(i=>`<div class="dr"><span class="ck0"></span><input class="di" id="nd${i}" aria-label="Done when, line ${i+1}"></div>`).join('')}<div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" data-pop="">Cancel</button><button class="btn p">Start</button></div></form>`};
+function draw(){const m=$('#main'),keep={};document.querySelectorAll('#win input,#win textarea').forEach(e=>{if(e.id)keep[e.id]=e.value});const f=document.activeElement,fid=f?.id,fa=f&&$('#win').contains(f)&&[...f.attributes].find(a=>a.name.startsWith('data-')),sel=f?.selectionStart,sc=$('.sc'),end=sc&&sc.scrollTop+sc.clientHeight>sc.scrollHeight-40,g=$('.grid')?.scrollTop,cds=$('.cd.all')?.scrollTop,samek=m.dataset.k===S.v+S.id+S.tab+(S.b||''),key=S.v+S.id+S.tab+(S.b||'');
+ const t=S.t[S.id];if(S.v!=='grid'&&!t)S.v='grid';
+ $('#side').innerHTML=side();$('#bar').innerHTML=bar();$('#bk').disabled=S.v==='grid';
+ const h=S.v==='grid'?grid():S.v==='design'?design():S.b&&S.t[S.b]&&S.b!==S.id?duo():{agent,changes,code,run}[S.tab](S.id,t);
+ if(m._h!==h){m.innerHTML=h;m._h=h;if(m.dataset.k===key)m.querySelector('.tw')?.style.setProperty('animation','none');m.dataset.k=key}
+ $('#over').innerHTML=(S.pop?pops[S.pop]():'')+(S.ph?phone():'')+(S.toast?`<div class="toast" role="status">${S.toast==='learn'?`<span><small>Learned</small>Encrypt stored payloads</span><button class="btn" data-learn="0">Forget</button><button class="btn p" data-learn="1">Keep</button>`:esc(S.toast)}</div>`:'');
+ document.querySelectorAll('[data-pop]').forEach(b=>b.dataset.pop&&b.setAttribute('aria-pressed',S.pop===b.dataset.pop));$('#phb').setAttribute('aria-pressed',!!S.ph);
+ for(const k in keep){const e=document.getElementById(k);if(e&&!e.dataset.m)e.value=keep[k]}
+ if(f&&!document.contains(f)){const e=fid?document.getElementById(fid):fa&&$(`#win [${fa.name}="${CSS.escape(fa.value)}"]`);e?.focus({preventScroll:true});if(fid&&sel!=null)try{e.setSelectionRange(sel,sel)}catch{}}
+ if(cds!=null&&$('.cd.all')&&samek)$('.cd.all').scrollTop=cds;const s2=$('.sc');if(s2&&(end||!sc))s2.scrollTop=1e6;if(g&&$('.grid'))$('.grid').scrollTop=g}
+/* ---- actions ---- */
+const go=(id,tab='agent')=>{S.b=null;S.id=id;S.v='t';S.tab=tab;S.f=0;S.cm=S.why=null;S.pop=''};
+const next=()=>{const n=needs()[0];if(n)go(n);if(n&&S.t[n].card==='design')S.v='design'};
+$('#win').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const x=b.dataset;
+ if(b.id==='bk'){S.v=S.v==='design'?'t':'grid'}
+ else if(b.id==='gr')S.v='grid';else if(b.id==='phb')S.ph=!S.ph
+ else if('pop'in x){S.pop=S.pop===x.pop?'':x.pop;draw();return $('#nt')?.focus()}
+ else if(x.go){const keep=S.v==='t'&&S.b&&x.go!==S.b?S.b:null;go(x.go);S.b=keep}else if('next'in x)next();else if(x.tab){S.tab=x.tab;S.f=0;S.cm=S.why=null}
+ else if(x.ans)answer(x.id,+x.ans);else if('design'in x)S.v='design'
+ else if(x.o){if(+x.o!==S.o){S.w=S.o;S.o=+x.o}}
+ else if('pick'in x){pickD(S.o);S.v='t';S.tab='agent'}
+ else if(x.pp){pickD(+x.pp);if(S.v==='design')S.v='t'}
+ else if('split'in x){S.b=list().find(i=>i!==S.id&&S.t[i].g==='work')||list().find(i=>i!==S.id)}
+ else if(x.shut){if(x.shut==='0')S.id=S.b;S.b=null}
+ else if('dif'in x)S.dif=!S.dif
+ else if(x.stop){const t=S.t[x.stop];t.g='need';t.s='Stopped'}
+ else if(x.start)work(x.start)
+ else if(x.ship)ship(x.ship)
+ else if(x.drop){delete S.t[x.drop];S.v='grid'}
+ else if(x.f){S.f=+x.f;S.cm=S.why=null;draw();const e=$('#f'+x.f),c=$('.cd.all');if(e&&c)c.scrollTop=e.offsetTop-(c.querySelector('.fh').offsetTop);return}
+ else if(x.cm){S.cm=S.cm===x.cm?null:x.cm;draw();return $('#cmi')?.focus()}
+ else if(x.why)S.why=S.why===x.why?null:x.why
+ else if(x.mx)S.mem.splice(+x.mx,1)
+ else if(x.learn){if(+x.learn)S.mem.unshift(['Encrypt stored payloads']);S.toast=''}
+ else return;draw()});
+$('#win').addEventListener('submit',e=>{e.preventDefault();const f=e.target,t=S.t[S.id];
+ if('nf'in f.dataset){const n=$('#nt').value.trim();if(!n)return $('#nt').focus();const d=[0,1].map(i=>$('#nd'+i).value.trim()).filter(Boolean),id='n'+Date.now();S.t[id]={n:n.split('\n')[0].slice(0,44),g:'work',s:'Starting',d:(d.length?d:['Works as described']).map(x=>[x,'Test','todo']),l:[['me',n]],q:[['tool','Read the code around it'],['tool','Wrote the tests, they fail as they should'],['tool','Edited 2 files'],...(d.length?d:[1]).map((_,i)=>['tool','Ran test '+(i+1),i]),['say','Done. Everything on the list is proven.']]};S.pop='';go(id)}
+ else if('cf'in f.dataset){const v=$('#cmi').value.trim();if(!v)return;t.l.push(['me',v]);t.q.unshift(['tool','Edited '+files(S.id)[+S.cm.split('-')[0]][0]]);t.g='work';t.s='Reading your comment';S.cm=null;say('Sent to the agent')}
+ else{const id=f.dataset.for,t=S.t[id],m=f.querySelector('input'),v=m.value.trim();if(!v)return;m.value='';t.l.push(['me',v]);if(!t.ask&&t.card!=='design'){t.g='work';t.q.unshift(['say','Got it. I’ll work that in.']);t.s='Reading your message'}}
+ draw()});
+$('#win').addEventListener('input',e=>{if(e.target.dataset.m)S.mem[e.target.dataset.m][0]=e.target.value});
+$('#win').addEventListener('change',e=>{if(e.target.id==='state'){S.st=+e.target.value;draw()}});
+const hold=on=>{if(!!on===!!held)return;held=on;const v=$('.dz .view');if(v)v.innerHTML=prod(on?S.w:S.o,S.st)};
+$('#win').addEventListener('pointerdown',e=>e.target.closest('[data-hold]')&&hold(1));for(const v of['pointerup','pointercancel'])addEventListener(v,()=>hold(0));
+addEventListener('keydown',e=>{const b=e.target.closest?.('[data-hold]');if(b&&(e.key===' '||e.key==='Enter')){e.preventDefault();return hold(1)}if(/INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY|A/.test(e.target.tagName)&&e.key!=='Escape')return;if(e.key==='Enter'&&S.v==='grid'){next();draw()}else if(e.key==='Escape'){if(S.pop)S.pop='';else if(S.ph)S.ph=0;else S.v=S.v==='design'?'t':'grid';draw()}});addEventListener('keyup',()=>hold(0));
+/* ---- tour ---- */
+const has=i=>S.t[i]||(S.t[i]=JSON.parse(JSON.stringify(T0[i])));
+const TOUR=[()=>{S.v='grid'},()=>{has('tax');go('tax')},()=>{const a=has('archive');if(a.card!=='design')S.t.archive=JSON.parse(JSON.stringify(T0.archive));go('archive');S.v='design'},()=>{has('retry');go('retry','changes')},()=>{if(!needs().length)S.t.retry=JSON.parse(JSON.stringify(T0.retry));S.v='grid';S.ph=1}];
+let auto=null,at=0;const visit=i=>{at=i;S.pop='';S.ph=0;TOUR[i]();document.querySelectorAll('[data-tour]').forEach((b,k)=>b.setAttribute('aria-pressed',k===i));draw()};
+const halt=()=>{clearInterval(auto);auto=null;$('#play').innerHTML=I('play');$('#play').setAttribute('aria-label','Play the tour')};
+document.querySelector('.tour').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='play'){if(auto)return halt();visit(0);auto=setInterval(()=>at>=TOUR.length-1?halt():visit(at+1),5200);b.innerHTML=I('pause');b.setAttribute('aria-label','Pause the tour')}else{halt();visit(+b.dataset.tour)}});
+$('#win').addEventListener('pointerdown',()=>auto&&halt(),true);
+const start=d=>{if(d&&d.t)S={...S,...d,toast:''};draw();setInterval(step,2300)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);hot?.ready?hot.ready(start):start(hot?.data);window.GW={S:()=>S,visit,step};
+}
+{const md=document.getElementById('md').textContent,doc=document.getElementById('doc');if(window.marked){doc.innerHTML=marked.parse(md);doc.querySelectorAll('table').forEach(x=>{const w=document.createElement('div');w.className='scroll';x.replaceWith(w);w.append(x)})}else{const x=document.createElement('pre');x.textContent=md;doc.replaceChildren(x)}}</script></body></html>
