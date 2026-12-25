@@ -1,10 +1,11 @@
 //! Runs one shell command to its end, or until it is timed out or cancelled.
+//! Or, for the app, lets it run as long as it likes.
 
 use anyhow::{Context, Result};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
@@ -38,43 +39,8 @@ pub fn run(
     if cancel.load(Ordering::Relaxed) {
         return Ok(Ran { ok: false, output: String::new(), timed_out: false });
     }
-    let (mut reader, writer) = std::io::pipe()?;
-    let mut child = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(command)
-        .current_dir(cwd)
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .stdout(writer.try_clone()?)
-        .stderr(writer)
-        .process_group(0)
-        .spawn()
-        .with_context(|| format!("Could not run {command:?} in {}", cwd.display()))?;
-    // The Command, dropped above, held our copies of the writing end. The pipe now ends with the group.
+    let (mut child, output, finished) = start(command, cwd, env)?;
     let group = child.id() as i32;
-
-    let output = Arc::new(Mutex::new(Vec::new()));
-    let (done, finished) = mpsc::channel();
-    let collected = output.clone();
-    thread::spawn(move || {
-        let mut chunk = [0; 64 * 1024];
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let mut kept = collected.lock().unwrap_or_else(PoisonError::into_inner);
-                    kept.extend_from_slice(&chunk[..n]);
-                    if kept.len() > KEEP_BYTES * 2 {
-                        let extra = kept.len() - KEEP_BYTES;
-                        kept.drain(..extra);
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => break,
-            }
-        }
-        let _ = done.send(());
-    });
 
     let started = Instant::now();
     let mut timed_out = false;
@@ -98,15 +64,68 @@ pub fn run(
     child.wait()?;
     // Bounded, because a process that left the group can hold the pipe open for ever.
     let _ = finished.recv_timeout(Duration::from_secs(2));
+    Ok(Ran { ok: status.is_some_and(|s| s.success()), output: tail(&output), timed_out })
+}
 
+/// Waits for the command to end, however long that is, and leaves whatever it started in the
+/// background running. For the app, which the person closes themselves.
+pub fn launch(command: &str, cwd: &Path, env: &[(String, String)]) -> Result<Ran> {
+    let (mut child, output, finished) = start(command, cwd, env)?;
+    let status = child.wait()?;
+    let _ = finished.recv_timeout(Duration::from_secs(2));
+    Ok(Ran { ok: status.success(), output: tail(&output), timed_out: false })
+}
+
+type Output = Arc<Mutex<Vec<u8>>>;
+
+/// Starts the command in its own process group, keeping the end of what it writes.
+/// The receiver hears when nothing can write any more.
+fn start(command: &str, cwd: &Path, env: &[(String, String)]) -> Result<(Child, Output, mpsc::Receiver<()>)> {
+    let (mut reader, writer) = std::io::pipe()?;
+    let child = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(command)
+        .current_dir(cwd)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(writer.try_clone()?)
+        .stderr(writer)
+        .process_group(0)
+        .spawn()
+        .with_context(|| format!("Could not run {command:?} in {}", cwd.display()))?;
+    // The Command, dropped above, held our copies of the writing end. The pipe now ends with the group.
+
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let (done, finished) = mpsc::channel();
+    let collected = output.clone();
+    thread::spawn(move || {
+        let mut chunk = [0; 64 * 1024];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let mut kept = collected.lock().unwrap_or_else(PoisonError::into_inner);
+                    kept.extend_from_slice(&chunk[..n]);
+                    if kept.len() > KEEP_BYTES * 2 {
+                        let extra = kept.len() - KEEP_BYTES;
+                        kept.drain(..extra);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        let _ = done.send(());
+    });
+    Ok((child, output, finished))
+}
+
+/// The last `KEEP_CHARS` of what was written.
+fn tail(output: &Output) -> String {
     let bytes = output.lock().unwrap_or_else(PoisonError::into_inner);
     let text = String::from_utf8_lossy(&bytes);
     let skip = text.chars().count().saturating_sub(KEEP_CHARS);
-    Ok(Ran {
-        ok: status.is_some_and(|s| s.success()),
-        output: text.chars().skip(skip).collect(),
-        timed_out,
-    })
+    text.chars().skip(skip).collect()
 }
 
 /// Kills a whole process group. Its processes die one after the other, and a shell whose child

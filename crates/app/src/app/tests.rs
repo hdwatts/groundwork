@@ -1799,3 +1799,23 @@ fn discarding_a_parent_names_its_tickets(cx: &mut TestAppContext) {
     assert_eq!(rig.sent(), [r#"Discard("exports")"#]);
     assert!(!rig.shows("ticket-csv", cx) && !rig.shows("ticket-exports", cx));
 }
+
+#[gpui_kit::test]
+fn open_shows_only_with_an_app_and_a_worktree(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.click("ticket-footer", cx);
+    assert!(rig.shows("open", cx));
+    rig.click("open", cx);
+    assert_eq!(rig.sent(), [r#"Open("footer")"#]);
+
+    rig.demo.edit(|ws| ws.app = false);
+    rig.settle(cx);
+    assert!(!rig.shows("open", cx));
+
+    rig.demo.edit(|ws| {
+        ws.app = true;
+        ws.tickets.iter_mut().for_each(|t| t.place = None);
+    });
+    rig.settle(cx);
+    assert!(!rig.shows("open", cx));
+}
