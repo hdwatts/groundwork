@@ -3287,6 +3287,7 @@ dependencies = [
  "groundwork-core",
  "jiff 1.1.1",
  "libc",
+ "lsp-types",
  "polling",
  "serde_json",
  "signal-hook",

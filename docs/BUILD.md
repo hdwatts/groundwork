@@ -6,11 +6,11 @@ The product plan is `design/PLAN.md`; the look is `design/page/`. This file says
 
 ## In step 1
 
-Overview with live cards · New sheet with Done when · shaping, questions and permission prompts · several agents in worktrees · live transcript · command checks run by the app · changes by file, suspicious first, with comments and Send back · local merge · stop, resume, discard · everything survives a restart.
+Overview with live cards · New sheet with Done when · shaping, questions and permission prompts · several agents in worktrees · live transcript · command checks run by the app · changes by file, suspicious first, with comments and Send back · local merge · stop, resume, discard · everything survives a restart · Files and Terminal tabs · language servers in the editor: errors with a count, hover, definition, callers, rename.
 
 ## Not in step 1
 
-Editor and terminal tabs, pull requests, comparing designs, pointing at the app, recordings, glossary, memory, phone, signed journal, sandbox. Each becomes a ticket in the app.
+Pull requests, comparing designs, pointing at the app, recordings, glossary, memory, phone, signed journal, sandbox. Each becomes a ticket in the app.
 
 ## Shape
 
@@ -23,6 +23,7 @@ crates/core   no interface, tested without a window
   session.rs  runs `claude`, turns its stream into transcript entries
   bridge.rs   socket between the app and its helper (hook)
   checks.rs   runs commands in a worktree, records result and tree
+  lsp.rs      language servers for the ticket on screen: finds them, speaks LSP, stops them
   engine.rs   owns the Workspace, takes Commands, publishes snapshots
 crates/app    GPUI window. Draws a Workspace, sends Commands, holds no truth of its own
   main.rs     also the helper: `groundwork hook`
@@ -108,3 +109,9 @@ Done when lines and small choices come as ```` ```done-when ```` and ```` ```cho
 
 `tools/start.sh` opens the installed app on this repo. `tools/start.sh --update` first builds it again from the checkout, after merging tickets; the one before stays as `target-app/groundwork.previous`.
 `tools/try.sh <script>` runs the whole app on a throwaway repo with the stand-in for Claude Code.
+
+## Language servers
+
+`lsp.rs` speaks plain LSP to whatever server a file's language has: `.rs` rust-analyzer; `.ts .tsx .js .jsx` typescript-language-server; `.rb` ruby-lsp; `.css .scss` vscode-css-language-server. A server is looked for in the ticket's folder first (`node_modules/.bin`, `bin/`, the rustup toolchain the folder names), then on PATH. typescript-language-server is given the repo's own `node_modules/typescript`. A missing server is named in the Files tab.
+
+Only the ticket on screen has servers: rust-analyzer alone takes 1 to 2 GB on this repo. Showing another ticket, or five idle minutes, stops them all. A rename is planned first and written only when confirmed; it refuses edits outside the folder, and counts as a save. `fake-lsp` stands in for every server in tests.
