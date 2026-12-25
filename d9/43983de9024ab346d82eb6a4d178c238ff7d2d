@@ -1,0 +1,25 @@
+crates/app/src/app/mod.rs
+  s_fd1ccdae4ad32a::t_73ebf25ee7f507 314-315,449
+crates/app/src/app/ticket.rs
+  s_fd1ccdae4ad32a::t_73ebf25ee7f507 28-32,363-368,473,476,679-724
+  s_fd1ccdae4ad32a::t_4a1e8a6551939e 725
+crates/app/src/app/tests.rs
+  s_fd1ccdae4ad32a::t_f70fcbe271f3f4 1802-1836,1838-1888
+  s_fd1ccdae4ad32a::t_e326104de6e05c 1837
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d943983de9024ab346d82eb6a4d178c238ff7d2d",
+  "prompts": {},
+  "sessions": {
+    "s_fd1ccdae4ad32a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6bab9dc-9010-470b-85b4-b3c0e2e89e9b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
