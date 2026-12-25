@@ -55,6 +55,7 @@ impl Shell {
     pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = None;
         self.editor = None;
+        self.request_at.clear();
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -114,6 +115,7 @@ impl Shell {
             shape,
         });
         self.request.update(cx, |r, cx| r.set_value("", window, cx));
+        self.request_at.clear();
         self.lines.clear();
         self._events.truncate(1);
         self.add_line(window, cx);
@@ -458,14 +460,16 @@ impl Shell {
             .p(px(18.))
             .gap(px(10.))
             .child(
-                well().py(px(3.)).child(
+                well().py(px(3.)).child(self.with_at_menu(
+                    at::Field::Request,
                     Textarea::new(&self.request)
                         .appearance(false)
                         .bordered(false)
                         .aria_label("What do you need?")
                         .text_size(px(16.))
                         .line_height(px(23.)),
-                ),
+                    cx,
+                )),
             )
             .child(heading("Done when").pt(px(4.)))
             .children(self.lines.iter().enumerate().map(|(i, l)| {

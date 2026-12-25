@@ -108,6 +108,10 @@ pub struct Tree {
     nodes: Vec<Node>,
     /// The file nodes, with their paths in lower case and where the name starts, for the finder.
     files: Vec<(usize, String, usize)>,
+    /// The same for the folder nodes.
+    dirs: Vec<(usize, String, usize)>,
+    /// Folder nodes by path.
+    dir_at: Map<String, usize>,
 }
 
 struct Node {
@@ -132,6 +136,7 @@ impl Tree {
         }];
         let mut dirs: Map<String, usize> = Map::new();
         let mut files = Vec::with_capacity(listed.len());
+        let mut found_dirs = Vec::new();
         for item in listed {
             let mut parent = 0;
             let mut at = 0;
@@ -169,6 +174,7 @@ impl Tree {
                             });
                             nodes[parent].children.push(ix);
                             dirs.insert(path.to_string(), ix);
+                            found_dirs.push((ix, path.to_lowercase(), at - part.len()));
                             ix
                         }
                     };
@@ -188,7 +194,7 @@ impl Tree {
             });
             nodes[ix].children = children;
         }
-        Tree { nodes, files }
+        Tree { nodes, files, dirs: found_dirs, dir_at: dirs }
     }
 
     /// The nodes on screen when these folders are open.
@@ -207,13 +213,22 @@ impl Tree {
 
     /// Files whose paths hold every part typed, best first.
     pub fn find(&self, query: &str) -> Vec<usize> {
+        self.rank(query, &[&self.files])
+    }
+
+    /// Files and folders whose paths hold every part typed, best first.
+    pub fn find_any(&self, query: &str) -> Vec<usize> {
+        self.rank(query, &[&self.files, &self.dirs])
+    }
+
+    fn rank(&self, query: &str, lists: &[&Vec<(usize, String, usize)>]) -> Vec<usize> {
         let parts: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         if parts.is_empty() {
             return vec![];
         }
-        let mut hits: Vec<(i64, usize)> = self
-            .files
+        let mut hits: Vec<(i64, usize)> = lists
             .iter()
+            .flat_map(|l| l.iter())
             .filter_map(|(ix, lower, name_at)| Some((score(lower, *name_at, &parts)?, *ix)))
             .collect();
         let by = |a: &(i64, usize), b: &(i64, usize)| {
@@ -225,6 +240,16 @@ impl Tree {
         }
         hits.sort_by(by);
         hits.into_iter().map(|(_, ix)| ix).collect()
+    }
+
+    /// What a folder holds, folders first. `""` is the top. None if there is no such folder.
+    pub fn children(&self, dir: &str) -> Option<&[usize]> {
+        let ix = if dir.is_empty() { 0 } else { *self.dir_at.get(dir)? };
+        Some(&self.nodes[ix].children)
+    }
+
+    pub fn is_dir(&self, node: usize) -> bool {
+        self.nodes[node].dir
     }
 
     pub fn path(&self, node: usize) -> &str {
@@ -1272,6 +1297,23 @@ mod tests {
         assert_eq!(many.len(), SHOWN);
         println!("{took:?} and {wide:?} to find among 50,000");
         assert!(took < Duration::from_millis(500) && wide < Duration::from_millis(500), "{took:?} {wide:?}");
+
+        // Folders rank by the same rules, and only where they are asked for.
+        assert!(found.iter().all(|n| !tree.is_dir(*n)));
+        let started = std::time::Instant::now();
+        let any = tree.find_any("app");
+        let folders = started.elapsed();
+        let paths: Vec<&str> = any.iter().take(3).map(|n| tree.path(*n)).collect();
+        assert_eq!(paths, ["crates/app", "crates/app/src/app", "crates/app/src"]);
+        assert!(tree.is_dir(any[0]));
+        let started = std::time::Instant::now();
+        let many = tree.find_any("f");
+        let wide = started.elapsed();
+        assert_eq!(many.len(), SHOWN);
+        println!("{folders:?} and {wide:?} to find among 50,000 files and their folders");
+        assert!(folders < Duration::from_millis(500) && wide < Duration::from_millis(500), "{folders:?} {wide:?}");
+        assert_eq!(tree.children("crates/app/src").map(|c| c.len()), Some(1));
+        assert!(tree.children("nowhere").is_none());
     }
 
     #[core::prelude::v1::test]
