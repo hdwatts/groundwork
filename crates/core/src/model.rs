@@ -21,6 +21,9 @@ pub struct Workspace {
     /// Commands this repo's setup would run. Nothing starts until the person trusts them.
     #[serde(default)]
     pub trust: Option<Vec<String>>,
+    /// The setup has an `app` command, so a ticket's worktree can be opened.
+    #[serde(default)]
+    pub app: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -235,6 +238,8 @@ pub enum Command {
     /// Say yes or no to a `Check::Look` line.
     Looked { ticket: TicketId, line: usize, ok: bool },
     Check(TicketId),
+    /// Run the setup's `app` command in the ticket's worktree.
+    Open(TicketId),
     Stop(TicketId),
     Comment(TicketId, Comment),
     /// Send the collected comments to the agent.

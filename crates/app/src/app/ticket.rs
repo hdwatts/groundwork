@@ -772,6 +772,12 @@ impl Shell {
                     .on_click(sends(Command::Check(t.id.clone()), cx)),
             );
         }
+        if self.ws.app && t.place.is_some() {
+            all = all.child(
+                btn("open", "Open", Tone::Plain, cx)
+                    .on_click(sends(Command::Open(t.id.clone()), cx)),
+            );
+        }
         if t.state != State::Merged {
             let id = t.id.clone();
             all = all.child(

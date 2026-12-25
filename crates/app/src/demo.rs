@@ -204,6 +204,7 @@ impl Inside {
             | Command::Say(id, _)
             | Command::SetLines(id, _)
             | Command::Check(id)
+            | Command::Open(id)
             | Command::Stop(id)
             | Command::Comment(id, _)
             | Command::SendBack(id)
@@ -302,6 +303,7 @@ impl Inside {
                 self.ws.tickets.remove(ix);
             }
             Command::Saved(_) => t.done_when.iter_mut().for_each(|l| l.result = Outcome::NotRun),
+            Command::Open(_) => {}
             Command::New { .. } | Command::Trust(_) | Command::Split(..) => {}
         }
     }
@@ -1025,6 +1027,7 @@ fn sample() -> Inside {
             },
             problem: None,
             trust: None,
+            app: true,
         },
         script,
         diffs,

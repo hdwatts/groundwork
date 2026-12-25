@@ -62,6 +62,8 @@ enum Msg {
     ReadyToMerge { ticket: TicketId, run: u64, result: Result<git::Updated> },
     Merged(TicketId, Result<MergeResult>),
     Discarded(TicketId, Result<()>),
+    /// The setup's `app` failed to start, or ended with an error.
+    AppFailed(TicketId, String),
     Quit,
 }
 
@@ -121,6 +123,7 @@ impl Engine {
                 tickets,
                 usage: Usage::default(),
                 trust: untrusted(&config.data, &config.repo, &setup),
+                app: false,
                 problem: claude.is_none().then(|| "Claude Code not found".to_string()),
             },
             claude,
@@ -276,6 +279,7 @@ impl Worker {
             *places = self.ws.tickets.iter().filter_map(|t| Some((t.id.clone(), t.place.clone()?))).collect();
         }
         self.ws.usage.tokens = self.ws.tickets.iter().map(|t| t.tokens).sum();
+        self.ws.app = self.setup.app.is_some();
         let _ = self.snapshots.send(Arc::new(self.ws.clone()));
     }
 
@@ -377,6 +381,7 @@ impl Worker {
                     self.dirty.insert(id);
                 }
             }
+            Msg::AppFailed(id, why) => self.note(&id, format!("Can't open: {why}")),
             Msg::Quit => {}
         }
     }
@@ -387,7 +392,7 @@ impl Worker {
         let about = match &command {
             Command::New { .. } | Command::Trust(_) => None,
             Command::Build(id, _) | Command::Split(id, _) | Command::Say(id, _) | Command::SetLines(id, _) | Command::Comment(id, _) => Some(id),
-            Command::Check(id) | Command::Stop(id) | Command::SendBack(id) | Command::Merge(id, _) | Command::Discard(id) => Some(id),
+            Command::Check(id) | Command::Open(id) | Command::Stop(id) | Command::SendBack(id) | Command::Merge(id, _) | Command::Discard(id) => Some(id),
             Command::Answer { ticket, .. } | Command::Looked { ticket, .. } => Some(ticket),
             // The file is written whatever happens here, so its results must go even now.
             Command::Saved(id) => return self.saved(id),
@@ -427,6 +432,7 @@ impl Worker {
                     self.check(&id, false);
                 }
             }
+            Command::Open(id) => self.open(&id),
             Command::Stop(id) => self.stop(&id),
             Command::Comment(id, comment) => {
                 if let Some(t) = self.ticket(&id) {
@@ -460,6 +466,29 @@ impl Worker {
             self.note(id, "Not merged. A file was saved");
         }
         self.settle(id);
+    }
+
+    /// Starts the setup's `app` in the ticket's worktree. It runs on its own until it ends,
+    /// and only an error comes back.
+    fn open(&mut self, id: &str) {
+        let (Some(app), Some(place)) = (&self.setup.app, self.peek(id).and_then(|t| t.place.clone())) else {
+            return;
+        };
+        let command = crate::setup::fill(app, &self.repo, &place.path, id);
+        let env = self.setup.env(&self.repo, &place.path, id);
+        let (tx, id) = (self.tx.clone(), id.to_string());
+        thread::spawn(move || {
+            let why = match checks::launch(&command, &place.path, &env) {
+                Ok(ran) if ran.ok => return,
+                Ok(ran) => {
+                    let output = ran.output.trim();
+                    let output = &output[output.floor_char_boundary(output.len().saturating_sub(MAX_OUTPUT_TO_AGENT))..];
+                    if output.is_empty() { format!("{command} failed") } else { format!("{command} failed\n{output}") }
+                }
+                Err(e) => format!("{e:#}"),
+            };
+            let _ = tx.send(Msg::AppFailed(id, why));
+        });
     }
 
     fn command_allowed(&self, id: &str) -> bool {

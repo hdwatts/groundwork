@@ -624,3 +624,53 @@ fn old_tickets_load_without_a_parent() {
     assert_eq!((t.title.as_str(), t.state), ("Old", State::Ready));
     assert!(t.parent.is_none() && t.children.is_empty() && t.split.is_empty() && !t.is_parent());
 }
+
+#[test]
+fn open_runs_the_app_command_in_the_worktree() {
+    let setup = r#"{
+        "env": { "WHO": "{ticket}" },
+        "app": "echo \"{repo} {worktree} {ticket} $WHO $(pwd)\" > opened; while [ ! -e closed ]; do sleep 0.05; done"
+    }"#;
+    let mut app = App::new(setup);
+    let id = app.new_ticket("fake:edit Add a line to the notes.", false);
+    app.state(&id, State::Ready);
+    assert!(app.last.app);
+    let worktree = app.t(&id).place.clone().unwrap().path;
+    app.engine.send(Command::Open(id.clone()));
+    let opened = worktree.join("opened");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !opened.exists() || std::fs::read_to_string(&opened).unwrap().is_empty() {
+        assert!(Instant::now() < end, "the app never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let real = worktree.canonicalize().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&opened).unwrap().trim(),
+        format!("{} {} {id} {id} {}", app.repo().display(), worktree.display(), real.display())
+    );
+
+    // The app is still running, and the engine goes on without waiting for it.
+    let comment = Comment { file: "notes.txt".into(), line: 1, text: "Hi".into() };
+    app.engine.send(Command::Comment(id.clone(), comment));
+    let wanted = id.clone();
+    app.until("the comment", move |w| w.tickets.iter().any(|t| t.id == wanted && !t.comments.is_empty()));
+    assert!(!worktree.join("closed").exists());
+    std::fs::write(worktree.join("closed"), "").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!app.t(&id).transcript.iter().any(|e| matches!(e, Entry::Note(n) if n.starts_with("Can't open"))));
+}
+
+#[test]
+fn a_failing_app_is_reported() {
+    let mut app = App::new(r#"{ "app": "echo no such thing >&2; exit 3" }"#);
+    let id = app.new_ticket("fake:edit Add a line to the notes.", false);
+    app.state(&id, State::Ready);
+    app.engine.send(Command::Open(id.clone()));
+    let wanted = id.clone();
+    app.until("the reason", move |w| {
+        w.tickets.iter().any(|t| {
+            t.id == wanted && t.transcript.iter().any(|e| matches!(e, Entry::Note(n) if n.starts_with("Can't open") && n.contains("no such thing")))
+        })
+    });
+    assert_eq!(app.t(&id).state, State::Ready, "the work is as it was");
+}
