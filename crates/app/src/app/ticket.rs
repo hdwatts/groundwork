@@ -25,6 +25,11 @@ pub struct Shown {
     changed: bool,
 }
 
+/// Proven lines fold away beneath the rest.
+pub fn proven(l: &Line) -> bool {
+    matches!(l.result, Outcome::Passed { .. })
+}
+
 pub fn can_build(t: &Ticket) -> bool {
     matches!(t.state, State::Shaping | State::Stopped)
 }
@@ -355,6 +360,12 @@ impl Shell {
         if !visible || !self.lines_read(cx) || !self.current().is_some_and(can_build) {
             return;
         }
+        // Folded lines are opened first, and need another press.
+        if shown.lines.iter().any(proven) && !self.proven_open.contains(&shown.ticket) {
+            self.proven_open.insert(shown.ticket.clone());
+            cx.notify();
+            return;
+        }
         // Lines below the fold are brought into view first, and need another press.
         let below = self.inspector.bounds_for_item(LINES).map_or(px(0.), |b| {
             b.bottom() + self.inspector.offset().y - self.inspector.bounds().bottom()
@@ -459,8 +470,10 @@ impl Shell {
                                 t.done_when
                                     .iter()
                                     .enumerate()
+                                    .filter(|(_, l)| !proven(l))
                                     .map(|(i, l)| self.line(t, i, l, cx)),
                             )
+                            .children(self.proven_lines(t, cx))
                             .when(t.done_when.is_empty() && t.state == State::Shaping, |d| {
                                 d.pt(px(4.)).gap(px(8.)).children([(); 2].map(|_| {
                                     div()
@@ -661,6 +674,53 @@ impl Shell {
                 )
             })
             .into_any_element()
+    }
+
+    /// Proven lines, folded under one header until opened. Each keeps its place in `done_when`.
+    fn proven_lines(&self, t: &Ticket, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let count = t.done_when.iter().filter(|l| proven(l)).count();
+        if count == 0 {
+            return None;
+        }
+        let open = self.proven_open.contains(&t.id);
+        let id = t.id.clone();
+        let header = gpui_kit::base::Button::new("proven")
+            .accessibility_label(format!("Proven, {count}"))
+            .aria_expanded(open)
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(px(10.))
+            .py(px(9.))
+            .border_b_1()
+            .border_color(c(LINE))
+            .text_color(c(SOFT))
+            .hover(|s| s.text_color(c(YOU)))
+            .child(icon(if open { icons::DOWN } else { icons::RIGHT }, 18.))
+            .child(div().flex_1().font_weight(WEIGHT_MEDIUM).line_height(px(19.)).child("Proven"))
+            .child(div().text_size(px(12.5)).child(count.to_string()))
+            .on_click(cx.listener(move |this, _, _, cx| this.fold_proven(&id, cx)));
+        Some(
+            v_flex()
+                .child(header)
+                .when(open, |d| {
+                    d.children(
+                        t.done_when
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, l)| proven(l))
+                            .map(|(i, l)| self.line(t, i, l, cx)),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn fold_proven(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.proven_open.remove(id) {
+            self.proven_open.insert(id.to_string());
+        }
+        cx.notify();
     }
 
     fn ticket_buttons(&self, t: &Ticket, cx: &mut Context<Self>) -> impl IntoElement {

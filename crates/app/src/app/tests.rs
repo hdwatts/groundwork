@@ -1819,3 +1819,90 @@ fn open_shows_only_with_an_app_and_a_worktree(cx: &mut TestAppContext) {
     rig.settle(cx);
     assert!(!rig.shows("open", cx));
 }
+
+fn with(text: &str, result: Outcome) -> Line {
+    Line { result, ..command(text) }
+}
+
+fn pass() -> Outcome {
+    Outcome::Passed { at: Default::default(), tree: "t".into(), output: "ok".into() }
+}
+
+#[gpui_kit::test]
+fn unproven_lines_come_first(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    let fail = Outcome::Failed { at: Default::default(), tree: "t".into(), output: "no".into() };
+    rig.demo.edit(|ws| {
+        ws.tickets.iter_mut().find(|t| t.id == "retry").unwrap().done_when = vec![
+            with("a", pass()),
+            with("b", Outcome::NotRun),
+            with("c", pass()),
+            with("d", fail),
+            with("e", Outcome::Running),
+        ];
+    });
+    rig.settle(cx);
+    rig.click("ticket-retry", cx);
+    // Unproven, in their own order, then the proven ones folded beneath them.
+    assert!(rig.top("line-1", cx) < rig.top("line-3", cx));
+    assert!(rig.top("line-3", cx) < rig.top("line-4", cx));
+    assert!(rig.top("line-4", cx) < rig.top("proven", cx));
+    rig.click("proven", cx);
+    assert!(rig.top("proven", cx) < rig.top("line-0", cx));
+    assert!(rig.top("line-0", cx) < rig.top("line-2", cx));
+}
+
+#[gpui_kit::test]
+fn proven_lines_fold_away(cx: &mut TestAppContext) {
+    let rig = start(cx, true);
+    let expanded = |cx: &mut TestAppContext| rig.act(cx, |window, _| window.find("proven").expanded());
+    rig.click("ticket-retry", cx);
+    assert_eq!(expanded(cx), Some(false));
+    assert!(!rig.shows("line-0", cx) && !rig.shows("line-1", cx));
+    assert!(rig.shows("line-2", cx) && rig.shows("line-3", cx));
+    let label = rig.act(cx, |window, _| window.find("proven").label().map(str::to_string));
+    assert_eq!(label.as_deref(), Some("Proven, 2"));
+
+    rig.click("proven", cx);
+    assert_eq!(expanded(cx), Some(true));
+    assert!(rig.shows("line-0", cx) && rig.shows("line-1", cx));
+    rig.click("proven", cx);
+    assert_eq!(expanded(cx), Some(false));
+    assert!(!rig.shows("line-0", cx));
+
+    // A ticket with nothing proven has no group.
+    rig.click("ticket-plan", cx);
+    assert!(!rig.shows("proven", cx));
+}
+
+#[gpui_kit::test]
+fn reordered_lines_keep_their_own_actions(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.click("ticket-footer", cx);
+    // The Look line is last in the ticket and first on screen.
+    assert!(rig.top("line-2", cx) < rig.top("proven", cx));
+    rig.click("look-2-Yes", cx);
+    assert_eq!(rig.sent(), [r#"Looked { ticket: "footer", line: 2, ok: true }"#]);
+
+    rig.click("proven", cx);
+    rig.click("line-1", cx);
+    let sheet = rig.shell.read_with(cx, |s, _| s.sheet.clone());
+    assert_eq!(sheet, Some(Sheet::Output { ticket: "footer".into(), line: 1 }));
+}
+
+#[gpui_kit::test]
+fn build_opens_folded_lines_before_approving_them(cx: &mut TestAppContext) {
+    let rig = start(cx, true);
+    rig.demo.edit(|ws| {
+        ws.tickets.iter_mut().find(|t| t.id == "plan").unwrap().done_when =
+            vec![command("a"), with("b", pass())];
+    });
+    rig.settle(cx);
+    rig.click("ticket-plan", cx);
+    assert!(!rig.shows("line-1", cx));
+    rig.press("cmd-enter", cx);
+    assert!(rig.sent().is_empty());
+    assert!(rig.shows("line-1", cx));
+    rig.press("cmd-enter", cx);
+    assert!(rig.sent()[0].starts_with("Build"), "{:?}", rig.sent());
+}
