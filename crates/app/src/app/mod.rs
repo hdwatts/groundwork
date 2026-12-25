@@ -309,6 +309,8 @@ pub struct Shell {
     logs: HashMap<TicketId, Log>,
     /// Compacted code the person opened, until the app quits.
     expanded: HashSet<SharedString>,
+    /// Parents whose children are hidden, in the sidebar and on All cards alike.
+    folded: HashSet<TicketId>,
     changes: HashMap<TicketId, changes::Changes>,
     files: HashMap<TicketId, files::Files>,
     terminals: HashMap<TicketId, terminal::Terminal>,
@@ -441,6 +443,7 @@ impl Shell {
             at_lists: HashMap::new(),
             logs: HashMap::new(),
             expanded: HashSet::new(),
+            folded: HashSet::new(),
             changes: HashMap::new(),
             files: HashMap::new(),
             terminals: HashMap::new(),
@@ -562,6 +565,14 @@ impl Shell {
         self.open = id;
         self.focus.focus(window, cx);
         self.refresh_changes(cx);
+        cx.notify();
+    }
+
+    /// Hides or shows the children of a parent.
+    fn fold(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.folded.remove(id) {
+            self.folded.insert(id.to_string());
+        }
         cx.notify();
     }
 

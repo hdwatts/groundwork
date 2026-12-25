@@ -99,7 +99,8 @@ impl Engine {
         let mut tickets = store.load()?;
         for t in &mut tickets {
             t.question = None;
-            if matches!(t.state, State::Working | State::Checking) {
+            // A parent's state comes from its children.
+            if matches!(t.state, State::Working | State::Checking) && !t.is_parent() {
                 t.state = State::Stopped;
                 t.status = "Interrupted".into();
             }
@@ -261,6 +262,7 @@ impl Worker {
     }
 
     fn publish(&mut self) {
+        self.roll_up();
         for id in std::mem::take(&mut self.dirty) {
             let saved = match self.ws.tickets.iter().find(|t| t.id == id) {
                 Some(t) => self.store.save(t),
@@ -275,6 +277,10 @@ impl Worker {
         }
         self.ws.usage.tokens = self.ws.tickets.iter().map(|t| t.tokens).sum();
         let _ = self.snapshots.send(Arc::new(self.ws.clone()));
+    }
+
+    fn roll_up(&mut self) {
+        self.dirty.extend(self.ws.roll_up());
     }
 
     fn ticket(&mut self, id: &str) -> Option<&mut Ticket> {
@@ -380,13 +386,19 @@ impl Worker {
     fn command(&mut self, command: Command) {
         let about = match &command {
             Command::New { .. } | Command::Trust(_) => None,
-            Command::Build(id, _) | Command::Say(id, _) | Command::SetLines(id, _) | Command::Comment(id, _) => Some(id),
+            Command::Build(id, _) | Command::Split(id, _) | Command::Say(id, _) | Command::SetLines(id, _) | Command::Comment(id, _) => Some(id),
             Command::Check(id) | Command::Stop(id) | Command::SendBack(id) | Command::Merge(id, _) | Command::Discard(id) => Some(id),
             Command::Answer { ticket, .. } | Command::Looked { ticket, .. } => Some(ticket),
             // The file is written whatever happens here, so its results must go even now.
             Command::Saved(id) => return self.saved(id),
         };
         if about.is_some_and(|id| !self.command_allowed(id)) {
+            return;
+        }
+        // A parent has no agent or folder of its own. Its children do the work.
+        if about.is_some_and(|id| self.peek(id).is_some_and(Ticket::is_parent))
+            && !matches!(command, Command::Stop(_) | Command::Discard(_))
+        {
             return;
         }
         // Until the person trusts the repo, nothing starts. What exists can still be stopped or removed.
@@ -400,9 +412,11 @@ impl Worker {
                 self.set_lines(&id, seen);
                 if let Some(t) = self.ticket(&id) {
                     t.approved = true;
+                    t.split.clear();
                 }
                 self.build(&id);
             }
+            Command::Split(id, seen) => self.split(&id, seen),
             Command::Say(id, text) => self.say(&id, &text, true),
             Command::Answer { ticket, question, choice } => self.answer(&ticket, &question, choice),
             Command::SetLines(id, lines) => self.set_lines(&id, lines),
@@ -449,7 +463,8 @@ impl Worker {
     }
 
     fn command_allowed(&self, id: &str) -> bool {
-        !self.live.get(id).is_some_and(|l| l.merging)
+        let merging = |id: &str| self.live.get(id).is_some_and(|l| l.merging);
+        !merging(id) && !self.peek(id).is_some_and(|t| t.children.iter().any(|c| merging(c)))
     }
 
     /// Replaces the lines. A result survives only if its line is unchanged.
@@ -472,10 +487,49 @@ impl Worker {
         }
     }
 
-    fn new_ticket(&mut self, request: String, mut done_when: Vec<Line>, shape: bool) {
+    fn new_ticket(&mut self, request: String, done_when: Vec<Line>, shape: bool) {
+        // Without shaping, every line came from the person or the trusted setup.
+        let Some(id) = self.add_ticket(request, done_when, !shape, None) else { return };
+        if shape {
+            let message = self.peek(&id).map(|t| shaping_message(&t.request)).unwrap_or_default();
+            self.start_session(&id, true, &message);
+        } else {
+            self.build(&id);
+        }
+    }
+
+    /// Builds each part the person saw as its own ticket, with its own folder, agent and merge.
+    fn split(&mut self, id: &str, parts: Vec<Part>) {
+        if !self.peek(id).is_some_and(|t| t.state == State::Shaping && t.parent.is_none()) || self.busy(id) {
+            return;
+        }
+        let parts: Vec<Part> = parts.into_iter().filter(|p| !p.request.trim().is_empty()).collect();
+        if parts.is_empty() {
+            return;
+        }
+        self.drop_questions(id);
+        self.end_session(id);
+        let children: Vec<TicketId> =
+            parts.into_iter().filter_map(|p| self.add_ticket(p.request, p.done_when, true, Some(id.to_string()))).collect();
+        let n = children.len();
+        if let Some(t) = self.ticket(id) {
+            t.approved = true;
+            t.split.clear();
+            t.done_when.clear();
+            t.session = None;
+            t.children = children.clone();
+            t.transcript.push(Entry::Note(format!("Split into {n} tickets")));
+        }
+        self.live.remove(id);
+        for child in &children {
+            self.build(child);
+        }
+    }
+
+    fn add_ticket(&mut self, request: String, mut done_when: Vec<Line>, approved: bool, parent: Option<TicketId>) -> Option<TicketId> {
         let request = request.trim().to_string();
         if request.is_empty() {
-            return;
+            return None;
         }
         done_when.retain(|l| !l.text.trim().is_empty());
         // Only the engine sets a result, wherever a line comes from.
@@ -493,8 +547,7 @@ impl Worker {
             title,
             request: request.clone(),
             state: State::Shaping,
-            // Without shaping, every line came from the person or the trusted setup.
-            approved: !shape,
+            approved,
             status: "Starting".into(),
             done_when,
             transcript: vec![Entry::You(request.clone())],
@@ -505,14 +558,13 @@ impl Worker {
             session: None,
             created: now(),
             tokens: 0,
+            parent,
+            children: vec![],
+            split: vec![],
             thinking: false,
         });
         self.dirty.insert(id.clone());
-        if shape {
-            self.start_session(&id, true, &shaping_message(&request));
-        } else {
-            self.build(&id);
-        }
+        Some(id)
     }
 
     /// Starts building, or waits for a free place.
@@ -544,7 +596,7 @@ impl Worker {
                 .ws
                 .tickets
                 .iter()
-                .filter(|t| matches!(t.state, State::Working | State::Checking) && !self.queue.contains(&t.id))
+                .filter(|t| matches!(t.state, State::Working | State::Checking) && !t.is_parent() && !self.queue.contains(&t.id))
                 .count();
             if running >= self.setup.at_once.max(1) {
                 return;
@@ -595,7 +647,7 @@ impl Worker {
                 if t.state != State::Working {
                     return;
                 }
-                let message = build_message(t);
+                let message = self.build_message(id);
                 self.start_session(id, false, &message);
             }
         }
@@ -649,7 +701,7 @@ impl Worker {
         };
         let resuming = matches!(start, Start::Resume(_));
         // A new session knows nothing, so it gets the whole ticket and not only the last message.
-        let whole = (!resuming && !read_only).then(|| build_message(t));
+        let whole = (!resuming && !read_only).then(|| self.build_message(id));
         let message = whole.as_deref().unwrap_or(message);
         let env = if read_only { vec![] } else { self.setup.env(&self.repo, &cwd, id) };
         self.runs += 1;
@@ -821,6 +873,9 @@ impl Worker {
     }
 
     fn stop(&mut self, id: &str) {
+        if let Some(children) = self.peek(id).filter(|t| t.is_parent()).map(|t| t.children.clone()) {
+            return children.iter().for_each(|c| self.stop(c));
+        }
         self.queue.retain(|q| q != id);
         self.cancel_checks(id);
         self.drop_questions(id);
@@ -860,7 +915,12 @@ impl Worker {
                     // The agent may propose lines while shaping. Once building has started they are
                     // agreed, and an agent that could rewrite them could always finish.
                     let agreed = t.state != State::Shaping;
-                    let text = if agreed && !found.lines.is_empty() { text } else { found.rest };
+                    let proposed = !found.lines.is_empty() || !found.split.is_empty();
+                    let text = if agreed && proposed { text } else { found.rest };
+                    // The newest split replaces the one before.
+                    if !agreed && !found.split.is_empty() {
+                        t.split = found.split;
+                    }
                     for new in found.lines.into_iter().filter(|_| !agreed) {
                         if !t.done_when.iter().any(|l| l.text == new.text) {
                             t.done_when.push(new);
@@ -939,6 +999,17 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// The whole ticket for an agent that starts building it, with the larger request it is part of.
+    fn build_message(&self, id: &str) -> String {
+        let Some(t) = self.peek(id) else { return String::new() };
+        let mut m = build_message(t);
+        if let Some(parent) = t.parent.as_deref().and_then(|p| self.peek(p)) {
+            m += "\n\nThis ticket is one part of a larger request. The other parts are separate tickets, built and merged on their own, so do only this part.\nThe whole request:\n";
+            m += &build_message(parent);
+        }
+        m
     }
 
     fn set_status(&mut self, id: &str, status: &str) {
@@ -1369,6 +1440,11 @@ impl Worker {
     }
 
     fn discard(&mut self, id: &str) {
+        for child in self.peek(id).map(|t| t.children.clone()).unwrap_or_default() {
+            if self.peek(&child).is_some() {
+                self.discard(&child);
+            }
+        }
         self.queue.retain(|q| q != id);
         self.cancel_checks(id);
         self.drop_questions(id);
@@ -1503,10 +1579,13 @@ fn shaping_message(request: &str) -> String {
          1. Look at how the code does similar things today, and tell me briefly, naming files.\n\
          2. Ask me the few questions that really matter, one at a time, with the AskUserQuestion tool.\n\
          3. Propose what must be true when this is done in a block exactly like this: short lines, each with a command that proves it where possible.\n\n{}\n\n\
+         If the request holds several changes that can be built and merged independently of each other, propose them as separate tickets instead, \
+         each with its own lines, in a block exactly like this:\n\n{}\n\n\
          Look up every package, file and script a command names; don't guess them from folder names. \
          A command must fail while its line is not true yet, so mind that a test filter that matches nothing passes.\n\
          Then stop.",
-        proposal::DONE_WHEN
+        proposal::DONE_WHEN,
+        proposal::SPLIT
     )
 }
 

@@ -2,7 +2,7 @@
 
 use super::icons::{self, icon};
 use super::look::*;
-use super::parts::{Tone, asks, btn, busy, clock, finished, icon_btn, ring, short};
+use super::parts::{Group, Tone, asks, btn, busy, children_asking, clock, family_ring, group, icon_btn, ring, short, top_level};
 use super::*;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
@@ -219,30 +219,36 @@ impl Shell {
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        type Belongs = fn(&Ticket) -> bool;
-        let groups: [(&str, Belongs); 4] = [
-            ("Needs you", asks),
-            ("Ready", finished),
-            ("Working", busy),
-            ("Merged", |t| {
-                t.state == State::Merged && t.question.is_none()
-            }),
-        ];
-        let rows = groups.into_iter().flat_map(|(name, belongs)| {
-            let tickets: Vec<_> = self.ws.tickets.iter().filter(|t| belongs(t)).collect();
+        let ws = self.ws.clone();
+        let rows = Group::ALL.into_iter().flat_map(|g| {
+            let tickets: Vec<_> = ws
+                .tickets
+                .iter()
+                .filter(|t| top_level(&ws, t) && group(&ws, t) == Some(g))
+                .collect();
             let head = (!tickets.is_empty()).then(|| {
                 div()
+                    .id(SharedString::from(format!("group-{}", g.name())))
+                    .role(Role::Heading)
+                    .test_support()
+                    .aria_label(g.name())
                     .px(px(8.))
                     .pt(px(12.))
                     .pb(px(4.))
                     .text_size(px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(c(0x9aa0adff))
-                    .child(name)
+                    .child(g.name())
                     .into_any_element()
             });
             head.into_iter()
-                .chain(tickets.into_iter().map(|t| self.sidebar_row(t, cx)))
+                .chain(tickets.into_iter().map(|t| {
+                    if t.is_parent() {
+                        self.sidebar_family(&ws, t, cx)
+                    } else {
+                        self.sidebar_row(t, cx)
+                    }
+                }))
                 .collect::<Vec<_>>()
         });
         div()
@@ -260,6 +266,85 @@ impl Shell {
                     .children(rows)
                     .overflow_y_scrollbar(),
             )
+    }
+
+    /// A parent's row, with its children indented beneath unless it is folded.
+    fn sidebar_family(&self, ws: &Workspace, t: &Ticket, cx: &mut Context<Self>) -> AnyElement {
+        let id = t.id.clone();
+        let on = self.open.as_ref() == Some(&t.id);
+        let open = !self.folded.contains(&t.id);
+        let asking = children_asking(ws, t);
+        let status = if asking > 0 { need(asking) } else { t.status.clone() };
+        let row = h_flex()
+            .w_full()
+            .rounded(px(9.))
+            .hover(move |s| if on { s } else { s.bg(c(0xffffff0d)) })
+            .when(on, |b| b.bg(c(0xffffff1f)))
+            .child(
+                gpui_kit::base::Button::new(SharedString::from(format!("ticket-{id}")))
+                    .accessibility_label(t.title.clone())
+                    .aria_description(status.clone())
+                    .aria_selected(on)
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(10.))
+                    .pl(px(8.))
+                    .py(px(6.))
+                    .child(family_ring("side", ws, t, cx))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .line_height(px(19.))
+                                    .font_weight(WEIGHT_MEDIUM)
+                                    .child(t.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .line_height(px(17.))
+                                    .text_size(px(12.5))
+                                    .text_color(c(if asking > 0 { PINK } else { SOFT }))
+                                    .child(status),
+                            ),
+                    )
+                    .on_click(cx.listener({
+                        let id = id.clone();
+                        move |this, _, window, cx| this.show(Some(id.clone()), window, cx)
+                    })),
+            )
+            .child(fold_button(SharedString::from(format!("fold-{id}")), t, open, cx));
+        let children: Vec<AnyElement> = if open {
+            ws.children(t).map(|c| self.sidebar_row(c, cx)).collect()
+        } else {
+            vec![]
+        };
+        v_flex()
+            .flex_none()
+            .w_full()
+            .gap(px(2.))
+            .child(row)
+            .when(!children.is_empty(), |d| {
+                d.child(
+                    v_flex()
+                        .id(SharedString::from(format!("children-{id}")))
+                        .role(Role::Group)
+                        .test_support()
+                        .aria_label(t.title.clone())
+                        .ml(px(18.))
+                        .pl(px(6.))
+                        .gap(px(2.))
+                        .border_l_1()
+                        .border_color(c(0xffffff1a))
+                        .children(children),
+                )
+            })
+            .into_any_element()
     }
 
     fn sidebar_row(&self, t: &Ticket, cx: &mut Context<Self>) -> AnyElement {
@@ -345,6 +430,17 @@ impl Shell {
                 )
             })
     }
+}
+
+/// Hides or shows the children of a parent.
+pub fn fold_button(id: SharedString, t: &Ticket, open: bool, cx: &mut Context<Shell>) -> gpui_kit::component::button::Button {
+    let parent = t.id.clone();
+    let name = if open { "Hide tickets" } else { "Show tickets" };
+    icon_btn(id, if open { icons::DOWN } else { icons::RIGHT }, format!("{name} of {}", t.title), cx)
+        .aria_expanded(open)
+        .w(px(28.))
+        .tooltip(name)
+        .on_click(cx.listener(move |this, _, _, cx| this.fold(&parent, cx)))
 }
 
 pub fn need(n: usize) -> String {

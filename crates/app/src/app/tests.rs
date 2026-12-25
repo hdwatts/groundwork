@@ -1648,3 +1648,154 @@ fn at_menu_in_a_new_request(cx: &mut TestAppContext) {
     assert!(sent.len() == 1 && sent[0].contains(r#"request: "Change @src/app/mod.rs and @read""#), "{sent:?}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// ---- Parents and children ----
+
+impl Rig {
+    fn top(&self, id: &str, cx: &mut TestAppContext) -> Pixels {
+        self.bounds(id, cx).unwrap_or_else(|| panic!("{id} is not drawn")).top()
+    }
+
+    fn left(&self, id: &str, cx: &mut TestAppContext) -> Pixels {
+        self.bounds(id, cx).unwrap_or_else(|| panic!("{id} is not drawn")).left()
+    }
+
+    fn ask_csv(&self, cx: &mut TestAppContext) {
+        self.demo.edit(|ws| {
+            ws.tickets.iter_mut().find(|t| t.id == "csv").unwrap().question = Some(Question {
+                id: "csv-1".into(),
+                kind: QuestionKind::Decision,
+                text: "Which separator?".into(),
+                options: vec![
+                    Choice { label: "Comma".into(), detail: String::new() },
+                    Choice { label: "Semicolon".into(), detail: String::new() },
+                ],
+            })
+        });
+        self.settle(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn the_sidebar_nests_children_under_their_parent(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    let children = ["ticket-csv", "ticket-pdf", "ticket-remind"];
+    // One row for the parent, under Working while its children work, with the children beneath it.
+    let parent = rig.top("ticket-exports", cx);
+    assert!(rig.top("group-Working", cx) < parent && parent < rig.top("group-Merged", cx));
+    let mut above = parent;
+    for child in children {
+        assert!(rig.left(child, cx) > rig.left("ticket-exports", cx) + px(10.), "{child} is indented");
+        assert!(rig.top(child, cx) > above, "{child} comes in order");
+        above = rig.top(child, cx);
+    }
+    assert!(above < rig.top("group-Merged", cx), "the merged child stays with its parent");
+    assert!(rig.left("ticket-footer", cx) == rig.left("ticket-exports", cx), "other tickets are not indented");
+
+    // A child that needs you takes its parent to Needs you.
+    rig.ask_csv(cx);
+    let parent = rig.top("ticket-exports", cx);
+    assert!(rig.top("group-Needs you", cx) < parent && parent < rig.top("group-Ready", cx));
+    assert!(rig.top("ticket-csv", cx) > parent && rig.top("ticket-csv", cx) < rig.top("group-Ready", cx));
+    let says = rig.act(cx, |window, _| window.find("ticket-exports").description().map(str::to_string));
+    assert_eq!(says.as_deref(), Some("1 needs you"));
+    assert_eq!(rig.act(cx, |window, _| window.find("fold-exports").expanded()), Some(true));
+
+    // Folding hides the children, and only them.
+    rig.click("fold-exports", cx);
+    for child in children {
+        assert!(rig.bounds(child, cx).is_none(), "{child} is hidden");
+    }
+    assert!(rig.shows("ticket-exports", cx));
+    assert_eq!(rig.act(cx, |window, _| window.find("fold-exports").expanded()), Some(false));
+    rig.click("fold-exports", cx);
+    assert!(rig.shows("ticket-csv", cx));
+
+    // The parent opens to its children, with nothing to say to an agent of its own.
+    rig.click("ticket-exports", cx);
+    assert!(rig.shows("child-csv", cx) && rig.shows("child-pdf", cx));
+    assert!(!rig.shows("send", cx));
+    rig.click("child-csv", cx);
+    assert_eq!(rig.shell.read_with(cx, |s, _| s.open.clone()).as_deref(), Some("csv"));
+}
+
+#[gpui_kit::test]
+fn all_cards_groups_children_under_their_parent(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    let head = rig.bounds("family-head-exports", cx).unwrap();
+    let cards = rig.bounds("cards", cx).unwrap();
+    // Across the whole width, wider than any card.
+    let card = rig.bounds("card-footer", cx).unwrap();
+    assert!(head.size.width > card.size.width * 2. && head.size.width > cards.size.width - px(60.));
+    let progress = rig.act(cx, |window, _| window.find("progress-exports").label().map(str::to_string));
+    assert_eq!(progress.as_deref(), Some("1 of 3 merged"));
+    for child in ["card-csv", "card-pdf", "card-remind"] {
+        assert!(rig.top(child, cx) > head.bottom(), "{child} is beneath its parent");
+    }
+    // Tickets on their own are cards as before, and no parent is a card.
+    assert!(rig.top("card-retry", cx) < head.top());
+    assert!(rig.bounds("card-exports", cx).is_none());
+
+    // A child's question shows on its card, and the group moves up with it.
+    rig.ask_csv(cx);
+    assert!(rig.top("family-head-exports", cx) < rig.top("card-footer", cx), "it sorts with Needs you");
+    let answer = rig.bounds("card-answer-csv-1", cx).expect("the question is on the child's card");
+    assert!(answer.top() > rig.top("card-csv", cx));
+
+    // Folding here folds the sidebar too.
+    rig.click("card-fold-exports", cx);
+    assert!(rig.bounds("card-csv", cx).is_none());
+    assert!(rig.bounds("ticket-csv", cx).is_none());
+    assert!(rig.shows("family-head-exports", cx));
+    rig.click("fold-exports", cx);
+    assert!(rig.bounds("card-csv", cx).is_some());
+
+    // Merging the rest finishes the parent.
+    rig.demo.edit(|ws| {
+        for t in ws.tickets.iter_mut().filter(|t| t.parent.as_deref() == Some("exports")) {
+            t.state = State::Merged;
+            t.question = None;
+        }
+    });
+    rig.settle(cx);
+    let progress = rig.act(cx, |window, _| window.find("progress-exports").label().map(str::to_string));
+    assert_eq!(progress.as_deref(), Some("3 of 3 merged"));
+    assert!(rig.top("family-head-exports", cx) > rig.top("card-footer", cx), "it sorts with Merged");
+}
+
+#[gpui_kit::test]
+fn build_on_a_split_sends_the_tickets_on_screen(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    let part = |request: &str| Part {
+        request: request.into(),
+        done_when: vec![command(request)],
+    };
+    rig.demo.edit(|ws| {
+        let t = ws.tickets.iter_mut().find(|t| t.id == "pause").unwrap();
+        t.question = None;
+        t.split = vec![part("Pause"), part("Resume")];
+    });
+    rig.click("ticket-pause", cx);
+    assert!(rig.shows("part-0", cx) && rig.shows("part-1", cx));
+    rig.settle(cx);
+    rig.press("cmd-enter", cx);
+    assert_eq!(
+        rig.demo.sent().last().map(|c| format!("{c:?}")).unwrap_or_default(),
+        format!("{:?}", Command::Split("pause".into(), vec![part("Pause"), part("Resume")]))
+    );
+    // Each part is a ticket of its own, under the parent.
+    assert!(rig.shows("ticket-new-1", cx) && rig.shows("ticket-new-2", cx));
+    assert!(rig.left("ticket-new-1", cx) > rig.left("ticket-pause", cx));
+}
+
+#[gpui_kit::test]
+fn discarding_a_parent_names_its_tickets(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.click("ticket-exports", cx);
+    rig.click("discard", cx);
+    let title = rig.act(cx, |window, _| window.find("discard-title").label().map(str::to_string));
+    assert_eq!(title.as_deref(), Some("Discard “Invoice exports and reminders” and its 3 tickets?"));
+    rig.click("discard-now", cx);
+    assert_eq!(rig.sent(), [r#"Discard("exports")"#]);
+    assert!(!rig.shows("ticket-csv", cx) && !rig.shows("ticket-exports", cx));
+}

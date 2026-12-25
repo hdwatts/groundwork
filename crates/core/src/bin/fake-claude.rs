@@ -7,6 +7,7 @@
 //! permission  as edit, but Claude Code wants permission whatever the mode
 //! ask         asks with its question tool, then edits
 //! shape       asks, proposes Done when, records a choice (the default with --tools)
+//! split       proposes two separate tickets that each edit
 //! recall      says what it was told so far, also before a resume
 //! agent       a subagent does the work
 //! slow        works for a minute. Interrupt it, or talk to it
@@ -266,6 +267,11 @@ impl Fake {
                 };
                 self.say("Like the other files.\n\n```done-when\n- notes.txt exists\n  $ test -f notes.txt\n- It reads well\n```\n\n```chose\n- Kept the file name notes.txt\n```");
                 Ok(format!("Ready to build, with {choice}."))
+            }
+            "split" => {
+                self.tool("Read", json!({ "file_path": self.path() }), false)?.ok();
+                self.say("These are two separate changes.\n\n```split\n# fake:edit Add a line to the notes.\n- The notes have two lines\n  $ test $(wc -l < notes.txt) -gt 1\n# fake:edit Add another line\n  to the notes.\n- It reads well\n```");
+                Ok("Ready to build.".into())
             }
             "recall" => Ok(format!("You said: {}", self.said.join(" | "))),
             "agent" => {

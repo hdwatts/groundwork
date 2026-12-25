@@ -108,6 +108,9 @@ mod tests {
             session: None,
             created,
             tokens: 7,
+            parent: None,
+            children: vec![],
+            split: vec![],
             thinking: false,
         }
     }
