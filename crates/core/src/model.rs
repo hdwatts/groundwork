@@ -47,6 +47,9 @@ pub struct Ticket {
     pub session: Option<String>,
     pub created: Time,
     pub tokens: u64,
+    /// The agent is in the middle of a turn. No turn outlives the app, so it is never saved.
+    #[serde(skip)]
+    pub thinking: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,7 +233,14 @@ pub enum Command {
 impl Ticket {
     pub fn needs_you(&self) -> bool {
         self.question.is_some()
-            || matches!(self.state, State::Shaping | State::Ready | State::Stopped)
+            || self.state == State::Shaping && !self.thinking
+            || matches!(self.state, State::Ready | State::Stopped)
+    }
+
+    /// An agent or a check is at work, and nothing waits for the person.
+    pub fn busy(&self) -> bool {
+        self.question.is_none()
+            && (matches!(self.state, State::Working | State::Checking) || self.state == State::Shaping && self.thinking)
     }
 
     /// Lines that passed. The engine clears results as soon as an agent works again, and Merge
