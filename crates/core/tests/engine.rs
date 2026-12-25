@@ -462,3 +462,37 @@ fn a_save_during_the_checks_of_a_merge_calls_the_merge_off() {
     let diff = app.engine.diff(&id).unwrap();
     assert_eq!(diff.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["notes.txt"]);
 }
+
+#[test]
+fn shaping_while_thinking_is_busy() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("fake:slow An idea.", true);
+    let wanted = id.clone();
+    app.until("a tool call", move |w| w.tickets.iter().any(|t| t.id == wanted && t.status.starts_with("Ran sleep")));
+    let t = app.t(&id);
+    assert_eq!(t.state, State::Shaping);
+    assert!(t.thinking && t.busy() && !t.needs_you(), "{t:#?}");
+}
+
+#[test]
+fn shaping_done_needs_you() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("An idea.", true);
+    app.until("a question", |w| w.tickets[0].question.is_some());
+    let q = app.t(&id).question.clone().unwrap();
+    app.engine.send(Command::Answer { ticket: id.clone(), question: q.id, choice: 0 });
+    app.status(&id, "Ready to build");
+    app.stays(&id, Duration::from_secs(2));
+    let t = app.t(&id);
+    assert_eq!(t.state, State::Shaping);
+    assert!(!t.thinking && !t.busy() && t.needs_you(), "{t:#?}");
+}
+
+#[test]
+fn question_needs_you_mid_turn() {
+    let mut app = App::new("{}");
+    let id = app.new_ticket("An idea.", true);
+    app.until("a question", |w| w.tickets[0].question.is_some());
+    let t = app.t(&id);
+    assert!(t.thinking && !t.busy() && t.needs_you(), "{t:#?}");
+}

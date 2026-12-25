@@ -505,6 +505,7 @@ impl Worker {
             session: None,
             created: now(),
             tokens: 0,
+            thinking: false,
         });
         self.dirty.insert(id.clone());
         if shape {
@@ -678,6 +679,7 @@ impl Worker {
                 if let Some(t) = self.ticket(id) {
                     t.state = if read_only { State::Shaping } else { State::Working };
                     t.status = "Starting".into();
+                    t.thinking = true;
                 }
                 let (tx, ticket) = (self.tx.clone(), id.to_string());
                 thread::spawn(move || {
@@ -724,6 +726,9 @@ impl Worker {
         let sent = self.live.get(id).and_then(|l| l.session.as_ref()).is_some_and(|s| s.say(text).is_ok());
         if sent {
             self.set(id, if shaping { State::Shaping } else { State::Working }, "Thinking");
+            if let Some(t) = self.ticket(id) {
+                t.thinking = true;
+            }
         } else if self.peek(id).is_some_and(|t| t.place.is_none()) && !shaping {
             // Never got as far as a working copy. The message is in the transcript, which the build includes.
             self.build(id);
@@ -865,6 +870,7 @@ impl Worker {
             Event::TurnDone { ok, message, tokens } => {
                 if let Some(t) = self.ticket(id) {
                     t.tokens += tokens;
+                    t.thinking = false;
                 }
                 self.drop_questions(id);
                 let shaping = self.peek(id).is_some_and(|t| t.state == State::Shaping);
@@ -901,7 +907,8 @@ impl Worker {
                     }
                     return;
                 }
-                if self.peek(id).is_some_and(|t| t.state == State::Working || t.state == State::Shaping && t.status != "Ready to build") {
+                let thinking = self.ticket(id).is_some_and(|t| std::mem::take(&mut t.thinking));
+                if self.peek(id).is_some_and(|t| t.state == State::Working || t.state == State::Shaping && thinking) {
                     let why = if stderr.trim().is_empty() { format!("exit code {code:?}") } else { tail(&stderr, 600) };
                     self.fail(id, "Claude Code stopped", why);
                 }
@@ -1062,6 +1069,9 @@ impl Worker {
     }
 
     fn end_session(&mut self, id: &str) {
+        if let Some(t) = self.ticket(id) {
+            t.thinking = false;
+        }
         let Some(live) = self.live.get_mut(id) else { return };
         live.run = 0;
         if let Some(session) = live.session.take() {
