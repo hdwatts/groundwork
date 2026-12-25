@@ -54,6 +54,7 @@ impl Shell {
     /// Closes the sheet. A request that was not sent is still there next time.
     pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = None;
+        self.renaming = None;
         self.editor = None;
         self.request_at.clear();
         self.focus.focus(window, cx);
@@ -130,6 +131,7 @@ impl Shell {
             Sheet::Discard(id) => (150., 420., self.discard_sheet(&id, cx)?),
             Sheet::Lines(id) => (70., 760., self.lines_sheet(&id, cx)?),
             Sheet::Unsaved(then) => (150., 460., self.unsaved_sheet(&then, cx)),
+            Sheet::Rename(_) => (120., 480., self.rename_sheet(cx)?),
         };
         // A stray click must not throw away edits.
         let keep = matches!(self.sheet, Some(Sheet::Lines(_)));

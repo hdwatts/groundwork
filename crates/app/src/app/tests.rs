@@ -1906,3 +1906,169 @@ fn build_opens_folded_lines_before_approving_them(cx: &mut TestAppContext) {
     rig.press("cmd-enter", cx);
     assert!(rig.sent()[0].starts_with("Build"), "{:?}", rig.sent());
 }
+
+// ---- Language servers ----
+
+use groundwork_core::lsp::{self as core_lsp, Language};
+
+const LIB: &str = "pub fn deliver(event: u32) -> u32 { event }\npub fn retry() -> u32 { deliver(1) }\n";
+const MAIN: &str = "fn main() {\n    let _ = deliver(2);\n}\n";
+
+impl Rig {
+    /// Language servers on threads of the test, for these languages only.
+    fn serve(&self, languages: &'static [Language], cx: &mut TestAppContext) {
+        let lsp = core_lsp::Lsp::start(core_lsp::Config {
+            places: core_lsp::Places::default(),
+            idle: core_lsp::IDLE,
+            env: vec![],
+            serve: Some(core_lsp::fake::local(languages)),
+        });
+        self.shell.update(cx, |s, _| {
+            lsp.trust(s.ws.trust.is_none());
+            s.lsp = lsp;
+        });
+    }
+
+    /// Settles until `done`, giving the servers real time to answer.
+    fn wait(&self, what: &str, cx: &mut TestAppContext, done: impl Fn(&Rig, &mut TestAppContext) -> bool) {
+        let start = std::time::Instant::now();
+        while !done(self, cx) {
+            assert!(start.elapsed() < Duration::from_secs(10), "waited for {what}");
+            std::thread::sleep(Duration::from_millis(20));
+            self.settle(cx);
+        }
+    }
+
+    fn editor(&self, cx: &mut TestAppContext) -> Entity<gpui_kit::component::input::EditorState> {
+        self.shell.read_with(cx, |s, _| {
+            let f = &s.files["footer"];
+            match &f.docs[f.current.unwrap()].body {
+                files::Body::Text(t) => t.editor.clone(),
+                _ => panic!("not editable"),
+            }
+        })
+    }
+}
+
+#[gpui_kit::test]
+fn lsp_errors_show_in_the_file_with_a_count(cx: &mut TestAppContext) {
+    let dir = folder(&[("src/main.rs", "fn main() {\n    ERROR\n}\n"), ("web/app.tsx", "export const A = 1\n")]);
+    let rig = start(cx, false);
+    rig.serve(&[Language::Rust], cx);
+    rig.files_of_footer(&dir, cx);
+    rig.click("node-src", cx);
+    rig.click("node-src/main.rs", cx);
+    rig.wait("the error", cx, |r, cx| r.label("problems", cx).as_deref() == Some("1 error"));
+    let editor = rig.editor(cx);
+    let marked = editor.read_with(cx, |e, _| e.diagnostics().map(|d| d.len()));
+    assert_eq!(marked, Some(1));
+
+    // The list reads each one, and takes you there.
+    rig.click("problems", cx);
+    assert_eq!(rig.label("below-title", cx).as_deref(), Some("1 error"));
+    assert_eq!(
+        rig.label("problem-0", cx).as_deref(),
+        Some("Error, line 2: rust-analyzer: expected item, found `ERROR`")
+    );
+    rig.click("problem-0", cx);
+    let caret = editor.read_with(cx, |e, _| e.cursor_position());
+    assert_eq!((caret.line, caret.character), (1, 4));
+
+    // Fixed as it is typed, before it is saved.
+    rig.act(cx, |window, cx| editor.update(cx, |e, cx| e.focus(window, cx)));
+    rig.press("cmd-a", cx);
+    rig.type_text("fn main() {}\n", cx);
+    rig.wait("no errors", cx, |r, cx| !r.shows("problems", cx));
+    assert!(rig.sent().is_empty());
+
+    // A language without a server says which one is missing.
+    rig.click("node-web", cx);
+    rig.click("node-web/app.tsx", cx);
+    rig.wait("the missing server", cx, |r, cx| {
+        r.label("server-problem", cx).as_deref() == Some("No typescript-language-server")
+    });
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn lsp_errors_name_a_missing_rust_analyzer(cx: &mut TestAppContext) {
+    let dir = folder(&[("src/main.rs", "fn main() {}\n")]);
+    let rig = start(cx, false);
+    rig.serve(&[], cx);
+    rig.files_of_footer(&dir, cx);
+    rig.click("node-src", cx);
+    rig.click("node-src/main.rs", cx);
+    rig.wait("the missing server", cx, |r, cx| r.label("server-problem", cx).as_deref() == Some("No rust-analyzer"));
+    assert!(!rig.shows("problems", cx));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn lsp_rename_is_shown_first_and_counts_as_a_save(cx: &mut TestAppContext) {
+    let dir = folder(&[("src/lib.rs", LIB), ("src/main.rs", MAIN)]);
+    let rig = start(cx, false);
+    rig.serve(&[Language::Rust], cx);
+    rig.files_of_footer(&dir, cx);
+    rig.click("node-src", cx);
+    rig.click("node-src/lib.rs", cx);
+    let editor = rig.editor(cx);
+    rig.act(cx, |window, cx| {
+        editor.update(cx, |e, cx| e.set_cursor_position(gpui_kit::component::input::Position::new(0, 9), window, cx))
+    });
+    rig.settle(cx);
+    rig.press("ctrl-cmd-e", cx);
+    assert_eq!(rig.label("rename-title", cx).as_deref(), Some("Rename “deliver”"));
+    let name = rig.shell.read_with(cx, |s, _| s.renaming.as_ref().unwrap().name.clone());
+    rig.act(cx, |window, cx| name.update(cx, |n, cx| n.set_value("send", window, cx)));
+    rig.settle(cx);
+
+    // First what it would change, and nothing written.
+    rig.click("rename-go", cx);
+    rig.wait("the plan", cx, |r, cx| r.label("rename-plan", cx).as_deref() == Some("3 changes in 2 files"));
+    assert_eq!(std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(), LIB);
+    assert_eq!(std::fs::read_to_string(dir.join("src/main.rs")).unwrap(), MAIN);
+    assert!(rig.sent().is_empty());
+
+    // Then, confirmed, it is written, and proven lines are stale as after a save.
+    rig.click("rename-go", cx);
+    rig.wait("the rename", cx, |r, cx| !r.shows("rename-title", cx));
+    assert_eq!(std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(), LIB.replace("deliver", "send"));
+    assert_eq!(std::fs::read_to_string(dir.join("src/main.rs")).unwrap(), MAIN.replace("deliver", "send"));
+    assert_eq!(rig.sent(), [r#"Saved("footer")"#]);
+    // The open file shows it.
+    rig.wait("the new text", cx, |r, cx| r.text(cx) == LIB.replace("deliver", "send"));
+
+    // With unsaved text, nothing is renamed.
+    rig.type_in_editor("// ", cx);
+    rig.press("ctrl-cmd-e", cx);
+    assert!(!rig.shows("rename-title", cx));
+    assert_eq!(rig.label("conflict", cx).as_deref(), Some("Save before renaming"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn lsp_callers_are_listed_and_read_out(cx: &mut TestAppContext) {
+    let dir = folder(&[("src/lib.rs", LIB), ("src/main.rs", MAIN)]);
+    let rig = start(cx, false);
+    rig.serve(&[Language::Rust], cx);
+    rig.files_of_footer(&dir, cx);
+    rig.click("node-src", cx);
+    rig.click("node-src/lib.rs", cx);
+    let editor = rig.editor(cx);
+    rig.act(cx, |window, cx| {
+        editor.update(cx, |e, cx| e.set_cursor_position(gpui_kit::component::input::Position::new(0, 9), window, cx))
+    });
+    rig.settle(cx);
+    rig.press("ctrl-shift-cmd-h", cx);
+    rig.wait("callers", cx, |r, cx| r.label("below-title", cx).as_deref() == Some("2 callers of deliver"));
+    assert_eq!(
+        rig.label("caller-1", cx).as_deref(),
+        Some("main, src/main.rs:2: let _ = deliver(2);")
+    );
+    // A caller in another file opens it there.
+    rig.click("caller-1", cx);
+    rig.wait("main.rs", cx, |r, cx| r.doc(cx).is_some_and(|d| d.0 == "src/main.rs"));
+    let caret = rig.editor(cx).read_with(cx, |e, _| e.cursor_position());
+    assert_eq!((caret.line, caret.character), (1, 12));
+    std::fs::remove_dir_all(&dir).ok();
+}

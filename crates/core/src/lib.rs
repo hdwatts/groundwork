@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod checks;
 pub mod engine;
 pub mod git;
+pub mod lsp;
 pub mod model;
 pub mod proposal;
 pub mod session;

@@ -9,6 +9,7 @@ mod icons;
 mod look;
 mod overview;
 mod parts;
+mod servers;
 mod sheets;
 mod shell;
 mod terminal;
@@ -39,6 +40,8 @@ actions!(
         ShowTerminal,
         SaveFile,
         FindFile,
+        ShowCallers,
+        RenameSymbol,
         ChooseUp,
         ChooseDown,
         Stop,
@@ -131,6 +134,13 @@ fn init(cx: &mut App) {
         KeyBinding::new("cmd-s", SaveFile, field),
         KeyBinding::new("cmd-p", FindFile, anywhere),
         KeyBinding::new("cmd-p", FindFile, field),
+        // As in Xcode.
+        KeyBinding::new("ctrl-shift-cmd-h", ShowCallers, anywhere),
+        KeyBinding::new("ctrl-shift-cmd-h", ShowCallers, field),
+        KeyBinding::new("ctrl-cmd-e", RenameSymbol, anywhere),
+        KeyBinding::new("ctrl-cmd-e", RenameSymbol, field),
+        KeyBinding::new("ctrl-cmd-j", gpui_kit::component::input::GoToDefinition, Some("Input && mode == editor")),
+        KeyBinding::new("ctrl-cmd-i", gpui_kit::component::input::ShowHover, Some("Input && mode == editor")),
         KeyBinding::new("up", ChooseUp, Some("Finder > Input")),
         KeyBinding::new("down", ChooseDown, Some("Finder > Input")),
         KeyBinding::new("cmd-.", Stop, anywhere),
@@ -150,7 +160,7 @@ fn init(cx: &mut App) {
 }
 
 fn menus(cx: &mut App) {
-    use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+    use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo, GoToDefinition, ShowHover};
     let menu = |name: &'static str, items: Vec<MenuItem>| Menu::new(name).items(items);
     cx.set_menus(vec![
         menu(
@@ -183,6 +193,15 @@ fn menus(cx: &mut App) {
                 MenuItem::os_action("Copy", Copy, OsAction::Copy),
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            ],
+        ),
+        menu(
+            "Code",
+            vec![
+                MenuItem::action("Go to Definition", GoToDefinition),
+                MenuItem::action("Show Info", ShowHover),
+                MenuItem::action("Callers", ShowCallers),
+                MenuItem::action("Rename…", RenameSymbol),
             ],
         ),
         menu(
@@ -223,6 +242,8 @@ pub enum Sheet {
     Lines(TicketId),
     /// Unsaved files that what was asked would lose.
     Unsaved(After),
+    /// A new name for what is under the caret, and what it would change.
+    Rename(TicketId),
 }
 
 /// What waits for the answer about unsaved files.
@@ -315,6 +336,9 @@ pub struct Shell {
     proven_open: HashSet<TicketId>,
     changes: HashMap<TicketId, changes::Changes>,
     files: HashMap<TicketId, files::Files>,
+    /// Language servers, for the ticket on screen only.
+    pub lsp: Arc<groundwork_core::lsp::Lsp>,
+    renaming: Option<servers::Renaming>,
     terminals: HashMap<TicketId, terminal::Terminal>,
     /// What a terminal runs.
     program: terminal::Program,
@@ -449,6 +473,8 @@ impl Shell {
             proven_open: HashSet::new(),
             changes: HashMap::new(),
             files: HashMap::new(),
+            lsp: groundwork_core::lsp::Lsp::start(groundwork_core::lsp::Config::default()),
+            renaming: None,
             terminals: HashMap::new(),
             program: terminal::Program::default(),
             files_poll: None,
@@ -479,6 +505,8 @@ impl Shell {
     fn receive(&mut self, ws: Arc<Workspace>, window: &mut Window, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.ws, ws);
         let ws = self.ws.clone();
+        // A language server runs code of the repo, so only once the person trusts it.
+        self.lsp.trust(ws.trust.is_none());
         for (id, log) in &mut self.logs {
             if let Some(t) = ws.tickets.iter().find(|t| t.id == *id) {
                 log.follow(before.tickets.iter().find(|t| t.id == *id), t);
@@ -523,6 +551,7 @@ impl Shell {
             Sheet::Output { ticket, .. }
             | Sheet::Discard(ticket)
             | Sheet::Lines(ticket)
+            | Sheet::Rename(ticket)
             | Sheet::Unsaved(After::Merge(ticket, _) | After::Discard(ticket) | After::Close(ticket, _)),
         ) = &self.sheet
             && gone(ticket)
@@ -566,6 +595,8 @@ impl Shell {
             self.inspector.set_offset(Point::default());
         }
         self.open = id;
+        // Servers run for the ticket on screen only.
+        self.lsp.only(self.open.as_deref());
         self.focus.focus(window, cx);
         self.refresh_changes(cx);
         cx.notify();

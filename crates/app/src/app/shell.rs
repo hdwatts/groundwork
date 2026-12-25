@@ -69,6 +69,8 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &SaveFile, window, cx| this.save_file(false, window, cx)))
             .on_action(cx.listener(|this, _: &FindFile, window, cx| this.find_file(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowCallers, window, cx| this.show_callers(window, cx)))
+            .on_action(cx.listener(|this, _: &RenameSymbol, window, cx| this.start_rename(window, cx)))
             .on_action(cx.listener(Self::on_stop))
             .on_action(cx.listener(Self::on_back))
             .on_action(cx.listener(Self::on_submit))

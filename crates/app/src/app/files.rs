@@ -14,7 +14,8 @@ use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use groundwork_core::git;
+use groundwork_core::{git, lsp};
+use super::servers::Below;
 use std::collections::{HashMap as Map, HashSet};
 use std::fs;
 use std::io::Write as _;
@@ -38,10 +39,10 @@ pub const DELETED: &str = "Deleted";
 
 /// What this tab holds for one ticket, kept while another tab or ticket is open.
 pub struct Files {
-    root: PathBuf,
+    pub root: PathBuf,
     tree: Option<Result<Arc<Tree>, String>>,
     listing: bool,
-    listed: Option<Instant>,
+    pub listed: Option<Instant>,
     /// Folders shown open, by path.
     open_dirs: HashSet<String>,
     /// Nodes of the tree on screen, in order.
@@ -54,6 +55,8 @@ pub struct Files {
     pub docs: Vec<Doc>,
     pub current: Option<usize>,
     checking: bool,
+    /// Errors or callers, under the editor.
+    pub below: Option<Below>,
     _events: Vec<Subscription>,
 }
 
@@ -61,13 +64,15 @@ pub struct Files {
 pub struct Doc {
     pub path: String,
     pub body: Body,
+    /// Where the caret goes once the file is read.
+    pub go: Option<lsp::Position>,
 }
 
 pub enum Body {
     Loading,
     /// Shown but not editable, with the reason.
     Not(&'static str),
-    Text(Text),
+    Text(Box<Text>),
 }
 
 pub struct Text {
@@ -77,12 +82,17 @@ pub struct Text {
     /// The file on disk when it held `saved`.
     stamp: Option<Stamp>,
     /// The file on disk when it was last looked at.
-    seen: Option<Stamp>,
+    pub seen: Option<Stamp>,
     pub dirty: bool,
     /// The file changed on disk since it was read. `None` inside: it is gone.
     pub conflict: Option<Option<Arc<String>>>,
     pub problem: Option<String>,
     saving: bool,
+    /// What its language server reports, and the report it came from.
+    pub problems: Vec<lsp::Diagnostic>,
+    pub generation: Option<u64>,
+    /// Why the file has no language server.
+    pub server: Option<String>,
     _changed: Subscription,
 }
 
@@ -465,6 +475,7 @@ impl Files {
             docs: vec![],
             current: None,
             checking: false,
+            below: None,
             _events: vec![on_type],
         }
     }
@@ -567,6 +578,7 @@ impl Shell {
             .detach();
         }
         self.check_docs(&id, window, cx);
+        self.take_diagnostics(&id, cx);
     }
 
     /// Reads again the open files that someone else wrote. An unedited one takes the new text.
@@ -606,6 +618,8 @@ impl Shell {
             this.update_in(cx, |this, window, cx| {
                 let Some(f) = this.files.get_mut(&ticket) else { return };
                 f.checking = false;
+                // Files that took what is on disk, for their servers.
+                let mut taken = vec![];
                 for (path, read) in found {
                     let Some(doc) = f.docs.iter_mut().find(|d| d.path == path) else { continue };
                     let Body::Text(t) = &mut doc.body else { continue };
@@ -619,6 +633,7 @@ impl Shell {
                                 t.stamp = Some(stamp);
                             } else if !t.dirty {
                                 t.editor.update(cx, |e, cx| e.set_value(text.clone(), window, cx));
+                                taken.push((path.clone(), text.clone()));
                                 t.saved = Arc::new(text);
                                 t.stamp = Some(stamp);
                                 t.conflict = None;
@@ -627,6 +642,9 @@ impl Shell {
                         Read::Not(why) if !t.dirty => doc.body = Body::Not(why),
                         Read::Not(_) => t.seen = None,
                     }
+                }
+                for (path, text) in taken {
+                    this.sync_doc(&ticket, &path, text, cx);
                 }
                 cx.notify();
             })
@@ -646,7 +664,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        f.docs.push(Doc { path: path.clone(), body: Body::Loading });
+        f.docs.push(Doc { path: path.clone(), body: Body::Loading, go: None });
         f.current = Some(f.docs.len() - 1);
         let root = f.root.clone();
         // The editor takes the keys once it is there, unless the person went somewhere else meanwhile.
@@ -676,8 +694,10 @@ impl Shell {
                                 t.dirty = dirty;
                                 cx.notify();
                             }
+                            // The server sees what is typed, saved or not.
+                            this.sync_doc(&ticket, &file, now.to_string(), cx);
                         });
-                        Body::Text(Text {
+                        Body::Text(Box::new(Text {
                             editor,
                             saved: Arc::new(text),
                             stamp: Some(stamp),
@@ -686,13 +706,29 @@ impl Shell {
                             conflict: None,
                             problem: None,
                             saving: false,
+                            problems: vec![],
+                            generation: None,
+                            server: None,
                             _changed,
-                        })
+                        }))
                     }
                 };
                 let Some(f) = this.files.get_mut(&id) else { return };
                 let Some(at) = f.docs.iter().position(|d| d.path == path) else { return };
                 f.docs[at].body = body;
+                let editor = match &f.docs[at].body {
+                    Body::Text(t) => Some(t.editor.clone()),
+                    _ => None,
+                };
+                let root = f.root.clone();
+                let go = f.docs[at].go.take();
+                if let Some(editor) = editor {
+                    this.attach(&id, root, &path, &editor, cx);
+                    if let Some(go) = go {
+                        this.open_at(path.clone(), Some(go), window, cx);
+                    }
+                }
+                let Some(f) = this.files.get_mut(&id) else { return };
                 if f.current == Some(at)
                     && this.open.as_ref() == Some(&id)
                     && this.tab == Tab::Files
@@ -716,6 +752,7 @@ impl Shell {
     }
 
     fn drop_doc(&mut self, id: &TicketId, path: &str, cx: &mut Context<Self>) {
+        self.lsp.close(id, path);
         let Some(f) = self.files.get_mut(id) else { return };
         let Some(at) = f.docs.iter().position(|d| d.path == path) else { return };
         f.docs.remove(at);
@@ -1169,6 +1206,8 @@ impl Shell {
                         })
                 })
         }).collect::<Vec<_>>();
+        let marks = self.problem_marks(id, cx);
+        let below = self.below_panel(id, cx);
         let note = |why: &'static str| {
             div()
                 .id("doc-note")
@@ -1200,6 +1239,7 @@ impl Shell {
                             .size_full(),
                     ),
                 )
+                .children(below)
                 .into_any_element(),
         };
         v_flex()
@@ -1216,7 +1256,9 @@ impl Shell {
                         .border_b_1()
                         .border_color(c(0x00000077))
                         .overflow_x_scroll()
-                        .children(tabs),
+                        .children(tabs)
+                        .child(div().flex_1())
+                        .children(marks),
                 )
             })
             .child(div().flex_1().min_h_0().child(body))
