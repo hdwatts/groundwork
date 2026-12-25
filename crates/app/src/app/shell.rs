@@ -15,6 +15,7 @@ pub const SIDEBAR: f32 = 236.;
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.viewport = window.viewport_size();
         let main = match (&self.open, self.tab) {
             (None, _) => self.overview(window, cx).into_any_element(),
             (Some(_), Tab::Agent) => self.agent(window, cx).into_any_element(),

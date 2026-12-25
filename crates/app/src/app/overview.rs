@@ -25,7 +25,8 @@ fn order(t: &Ticket) -> u8 {
 }
 
 /// The message field at the bottom of a card.
-fn message_box(draft: &Entity<TextareaState>, title: &str) -> Div {
+/// The well a card's message field sits in.
+fn message_box(field: impl IntoElement) -> Div {
     div()
         .flex_none()
         .mx(px(10.))
@@ -34,7 +35,7 @@ fn message_box(draft: &Entity<TextareaState>, title: &str) -> Div {
         .bg(c(0xffffff12))
         .border_1()
         .border_color(c(0xffffff14))
-        .child(message_field(draft, title))
+        .child(field)
 }
 
 impl Shell {
@@ -131,7 +132,15 @@ impl Shell {
         let body = match self.question(t, cx) {
             Some(q) => {
                 let draft = self.draft(&t.id, window, cx);
-                v_flex().flex_1().child(q.flex_1()).child(message_box(&draft, &t.title)).into_any_element()
+                v_flex()
+                    .flex_1()
+                    .child(q.flex_1())
+                    .child(message_box(self.with_at_menu(
+                        at::Field::Draft(t.id.clone()),
+                        message_field(&draft, &t.title),
+                        cx,
+                    )))
+                    .into_any_element()
             }
             None if matches!(t.state, State::Ready | State::Merged) => self.result(t, cx),
             None => {
@@ -147,7 +156,7 @@ impl Shell {
                             .child(tail(t, cx))
                             .on_click(opens(&t.id, cx)),
                     )
-                    .child(message_box(&draft, &t.title))
+                    .child(message_box(self.with_at_menu(at::Field::Draft(t.id.clone()), message_field(&draft, &t.title), cx)))
                     .into_any_element()
             }
         };

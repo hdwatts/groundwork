@@ -1147,3 +1147,334 @@ fn a_shell_that_ended_by_itself_is_never_signalled_again(cx: &mut TestAppContext
     std::thread::sleep(Duration::from_millis(700));
     assert_eq!(signals(), (sent, false));
 }
+
+// ---- @ in the message field ----
+
+/// A folder with a few files, and some that git ignores.
+fn at_folder() -> std::path::PathBuf {
+    let dir = folder(&[
+        ("src/main.rs", "main\n"),
+        ("src/app/files.rs", "files\n"),
+        ("src/app/mod.rs", "mod\n"),
+        ("README.md", "readme\n"),
+        (".gitignore", "target/\n*.log\n"),
+    ]);
+    std::fs::create_dir_all(dir.join("target")).unwrap();
+    std::fs::write(dir.join("target/out.rs"), "built\n").unwrap();
+    std::fs::write(dir.join("debug.log"), "log\n").unwrap();
+    // Not committed, not ignored: listed too.
+    std::fs::write(dir.join("notes.md"), "notes\n").unwrap();
+    dir
+}
+
+impl Rig {
+    /// The menu's bounds, after checking that it lies wholly above or below the field.
+    fn menu_clear_of(&self, menu: &'static str, text: &Entity<TextareaState>, cx: &mut TestAppContext) -> Bounds<Pixels> {
+        let bounds = self.act(cx, |window, _| window.find(menu).bounds());
+        let field = text.read_with(cx, |t, _| t.text_bounds()).unwrap();
+        assert!(bounds.size.height >= px(26.), "{bounds:?}");
+        assert!(bounds.bottom() <= field.top() || bounds.top() >= field.bottom(), "menu {bounds:?} over the field {field:?}");
+        bounds
+    }
+
+    /// "tax" works in `dir`.
+    fn tax_in(&self, dir: &std::path::Path, cx: &mut TestAppContext) {
+        let dir = dir.to_path_buf();
+        self.demo.edit(|ws| {
+            let t = ws.tickets.iter_mut().find(|t| t.id == "tax").unwrap();
+            t.place.as_mut().unwrap().path = dir;
+        });
+        self.settle(cx);
+    }
+
+    /// What the menu of a draft lists, folders with a "/", and which is highlighted.
+    fn at_menu(&self, id: &str, cx: &mut TestAppContext) -> Option<(Vec<String>, usize)> {
+        self.shell.read_with(cx, |s, _| {
+            let m = s.drafts.get(id)?.at.menu.as_ref()?;
+            let found = m.found.iter().map(|(p, dir)| if *dir { format!("{p}/") } else { p.clone() }).collect();
+            Some((found, m.chosen))
+        })
+    }
+
+    fn at_found(&self, id: &str, cx: &mut TestAppContext) -> Vec<String> {
+        self.at_menu(id, cx).map(|m| m.0).unwrap_or_default()
+    }
+}
+
+#[gpui_kit::test]
+fn at_menu_lists_matching_files_and_folders(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    rig.tax_in(&dir, cx);
+    rig.click("ticket-tax", cx);
+    rig.focus_draft("tax", cx);
+    rig.type_text("Look at @", cx);
+    // Everything at the top, folders first.
+    assert_eq!(rig.at_found("tax", cx), ["src/", ".gitignore", "notes.md", "README.md"]);
+    assert!(rig.shows("at-menu-tax", cx));
+    // Clear of what is being typed, in line with the @.
+    let text = rig.shell.read_with(cx, |s, _| s.drafts["tax"].text.clone());
+    let menu = rig.menu_clear_of("at-menu-tax", &text, cx);
+    let at = text.read_with(cx, |t, _| t.range_to_bounds(&(8..9))).unwrap();
+    assert!((menu.left() - at.left()).abs() < px(20.), "{menu:?} {at:?}");
+    // A folder by its name comes before what is inside it.
+    rig.type_text("app", cx);
+    let found = rig.at_found("tax", cx);
+    assert_eq!(found[0], "src/app/");
+    assert!(found.contains(&"src/app/files.rs".to_string()) && found.contains(&"src/app/mod.rs".to_string()));
+    rig.press("backspace", cx);
+    rig.press("backspace", cx);
+    rig.press("backspace", cx);
+    rig.type_text("files", cx);
+    assert_eq!(rig.at_found("tax", cx), ["src/app/files.rs"]);
+    assert_eq!(rig.draft("tax", cx), "Look at @files");
+    // Nothing matches: no menu.
+    rig.type_text("zzz", cx);
+    assert!(rig.at_found("tax", cx).is_empty());
+    assert!(!rig.shows("at-menu-tax", cx));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn at_menu_inserts_relative_path(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    rig.tax_in(&dir, cx);
+    rig.click("ticket-tax", cx);
+    rig.focus_draft("tax", cx);
+    rig.type_text("Fix @files", cx);
+    rig.press("enter", cx);
+    assert_eq!(rig.draft("tax", cx), "Fix @src/app/files.rs ");
+    assert!(rig.at_menu("tax", cx).is_none());
+    // Typing goes on after the path.
+    rig.type_text("and @mai", cx);
+    rig.press("tab", cx);
+    assert_eq!(rig.draft("tax", cx), "Fix @src/app/files.rs and @src/main.rs ");
+
+    // A folder ends in "/" and lists what it holds.
+    rig.type_text("in @app", cx);
+    rig.press("tab", cx);
+    assert_eq!(rig.draft("tax", cx), "Fix @src/app/files.rs and @src/main.rs in @src/app/");
+    assert_eq!(rig.at_found("tax", cx), ["src/app/files.rs", "src/app/mod.rs"]);
+    rig.press("down", cx);
+    rig.press("enter", cx);
+    assert_eq!(rig.draft("tax", cx), "Fix @src/app/files.rs and @src/main.rs in @src/app/mod.rs ");
+    assert!(rig.sent().is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn at_menu_keys(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    rig.tax_in(&dir, cx);
+    rig.click("ticket-tax", cx);
+    rig.focus_draft("tax", cx);
+    rig.type_text("@", cx);
+    let (found, chosen) = rig.at_menu("tax", cx).unwrap();
+    assert_eq!(chosen, 0);
+    rig.press("down", cx);
+    rig.press("down", cx);
+    assert_eq!(rig.at_menu("tax", cx).unwrap().1, 2);
+    rig.press("up", cx);
+    assert_eq!(rig.at_menu("tax", cx).unwrap().1, 1);
+    // The highlight stops at the ends.
+    for _ in 0..found.len() + 2 {
+        rig.press("down", cx);
+    }
+    assert_eq!(rig.at_menu("tax", cx).unwrap().1, found.len() - 1);
+    for _ in 0..found.len() + 2 {
+        rig.press("up", cx);
+    }
+    assert_eq!(rig.at_menu("tax", cx).unwrap().1, 0);
+    let highlighted = |rig: &Rig, cx: &mut TestAppContext| {
+        rig.act(cx, |window, _| window.try_find(SharedString::from(format!("at-tax-{}", found[0].trim_end_matches('/')))).and_then(|e| e.selected()))
+    };
+    assert_eq!(highlighted(&rig, cx), Some(true));
+
+    // Escape closes the menu, leaves the text and the ticket open.
+    rig.type_text("ma", cx);
+    rig.press("escape", cx);
+    assert!(rig.at_menu("tax", cx).is_none());
+    assert!(!rig.shows("at-menu-tax", cx));
+    assert_eq!(rig.draft("tax", cx), "@ma");
+    assert!(rig.shell.read_with(cx, |s, _| s.open.as_deref() == Some("tax")));
+    // It stays closed for this @, and the next @ opens it again.
+    rig.type_text("in", cx);
+    assert!(rig.at_menu("tax", cx).is_none());
+    rig.type_text(" @", cx);
+    assert!(!rig.at_found("tax", cx).is_empty());
+    // Up and Down move the cursor again once it is closed.
+    rig.press("escape", cx);
+    rig.press("up", cx);
+    assert_eq!(rig.draft("tax", cx), "@main @");
+    assert!(rig.sent().is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn at_menu_enter_does_not_send(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    rig.tax_in(&dir, cx);
+    rig.click("ticket-tax", cx);
+    rig.focus_draft("tax", cx);
+    rig.type_text("Read @read", cx);
+    rig.press("enter", cx);
+    assert!(rig.sent().is_empty());
+    assert_eq!(rig.draft("tax", cx), "Read @README.md ");
+    // With the menu closed, Enter sends the path as it was written.
+    rig.press("enter", cx);
+    assert_eq!(rig.sent(), [r#"Say("tax", "Read @README.md")"#]);
+    assert_eq!(rig.draft("tax", cx), "");
+    assert!(rig.at_menu("tax", cx).is_none());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn at_menu_on_overview_card(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    rig.tax_in(&dir, cx);
+    // On the overview, nothing is open.
+    assert!(rig.shell.read_with(cx, |s, _| s.open.is_none()));
+    rig.focus_draft("tax", cx);
+    rig.type_text("See @app", cx);
+    assert_eq!(rig.at_found("tax", cx)[0], "src/app/");
+    let text = rig.shell.read_with(cx, |s, _| s.drafts["tax"].text.clone());
+    rig.menu_clear_of("at-menu-tax", &text, cx);
+    rig.press("down", cx);
+    assert_eq!(rig.at_menu("tax", cx).unwrap().1, 1);
+    rig.press("up", cx);
+    rig.press("tab", cx);
+    assert_eq!(rig.draft("tax", cx), "See @src/app/");
+    rig.type_text("mod", cx);
+    rig.press("enter", cx);
+    assert_eq!(rig.draft("tax", cx), "See @src/app/mod.rs ");
+    assert!(rig.sent().is_empty());
+    rig.type_text("@ma", cx);
+    rig.press("escape", cx);
+    assert!(rig.at_menu("tax", cx).is_none());
+    assert_eq!(rig.draft("tax", cx), "See @src/app/mod.rs @ma");
+    assert!(rig.shell.read_with(cx, |s, _| s.open.is_none()));
+    // A click picks too.
+    for _ in 0..3 {
+        rig.press("backspace", cx);
+    }
+    rig.type_text("@rea", cx);
+    rig.click("at-tax-README.md", cx);
+    assert_eq!(rig.draft("tax", cx), "See @src/app/mod.rs @README.md ");
+    // Opening the ticket keeps the draft.
+    rig.click("ticket-tax", cx);
+    assert_eq!(rig.draft("tax", cx), "See @src/app/mod.rs @README.md ");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn at_menu_without_folder_uses_repo(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    let repo = dir.clone();
+    rig.demo.edit(|ws| {
+        ws.repo = repo;
+        ws.tickets.iter_mut().find(|t| t.id == "tax").unwrap().place = None;
+    });
+    rig.settle(cx);
+    rig.click("ticket-tax", cx);
+    rig.focus_draft("tax", cx);
+    rig.type_text("@", cx);
+    let top = rig.at_found("tax", cx);
+    assert!(top.contains(&"src/".to_string()) && top.contains(&"README.md".to_string()), "{top:?}");
+    assert!(top.contains(&"notes.md".to_string()), "{top:?}");
+    for query in ["out", "target", "debug", "log"] {
+        rig.type_text(query, cx);
+        let found = rig.at_found("tax", cx);
+        assert!(!found.iter().any(|p| p.starts_with("target") || p.ends_with(".log")), "{query}: {found:?}");
+        for _ in 0..query.len() {
+            rig.press("backspace", cx);
+        }
+    }
+    rig.type_text("main", cx);
+    rig.press("enter", cx);
+    assert_eq!(rig.draft("tax", cx), "@src/main.rs ");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn at_menu_not_mid_word(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    rig.tax_in(&dir, cx);
+    rig.click("ticket-tax", cx);
+    rig.focus_draft("tax", cx);
+    rig.type_text("Mail a@b.com", cx);
+    assert!(rig.at_menu("tax", cx).is_none());
+    assert!(!rig.shows("at-menu-tax", cx));
+    rig.press("enter", cx);
+    assert_eq!(rig.sent(), [r#"Say("tax", "Mail a@b.com")"#]);
+    // After a space or at the start it opens.
+    rig.type_text("x @", cx);
+    assert!(!rig.at_found("tax", cx).is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn at_menu_in_a_new_request(cx: &mut TestAppContext) {
+    let dir = at_folder();
+    let rig = start(cx, false);
+    let repo = dir.clone();
+    rig.demo.edit(|ws| ws.repo = repo);
+    rig.settle(cx);
+    let request = |rig: &Rig, cx: &mut TestAppContext| rig.shell.read_with(cx, |s, cx| s.request.read(cx).value().to_string());
+    let found = |rig: &Rig, cx: &mut TestAppContext| {
+        rig.shell.read_with(cx, |s, _| {
+            let m = s.request_at.menu.as_ref();
+            m.map(|m| m.found.iter().map(|(p, dir)| if *dir { format!("{p}/") } else { p.clone() }).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
+    };
+    rig.press("cmd-n", cx);
+    let text = rig.shell.read_with(cx, |s, _| s.request.clone());
+    // Too many to fit above the field near the top of the window: below it, not over it.
+    rig.type_text("@", cx);
+    assert_eq!(found(&rig, cx).len(), 4);
+    let menu = rig.menu_clear_of("at-menu-request", &text, cx);
+    let field = text.read_with(cx, |t, _| t.text_bounds()).unwrap();
+    assert!(menu.top() >= field.bottom(), "{menu:?} {field:?}");
+    rig.press("backspace", cx);
+    rig.type_text("Change @app", cx);
+    // The main checkout's files, over the sheet.
+    assert_eq!(found(&rig, cx)[0], "src/app/");
+    rig.menu_clear_of("at-menu-request", &text, cx);
+    rig.press("tab", cx);
+    assert_eq!(request(&rig, cx), "Change @src/app/");
+    rig.type_text("mo", cx);
+    // Enter picks; it does not start a new line.
+    rig.press("enter", cx);
+    assert_eq!(request(&rig, cx), "Change @src/app/mod.rs ");
+    assert!(found(&rig, cx).is_empty());
+    // Escape closes the menu, not the sheet.
+    rig.type_text("and @rea", cx);
+    rig.press("escape", cx);
+    assert!(found(&rig, cx).is_empty() && !rig.shows("at-menu-request", cx));
+    assert!(rig.shows("shape-new", cx));
+    assert_eq!(request(&rig, cx), "Change @src/app/mod.rs and @rea");
+    rig.type_text("d", cx);
+    // Over several lines, the menu still stays clear of all of them.
+    rig.type_text(" ", cx);
+    for _ in 0..3 {
+        rig.press("enter", cx);
+        rig.type_text("more", cx);
+    }
+    rig.type_text(" @src/", cx);
+    assert!(!found(&rig, cx).is_empty());
+    rig.menu_clear_of("at-menu-request", &text, cx);
+    rig.press("escape", cx);
+    for _ in 0.." @src/".len() + 3 * "\nmore".len() + 1 {
+        rig.press("backspace", cx);
+    }
+    rig.press("cmd-enter", cx);
+    let sent = rig.sent();
+    assert!(sent.len() == 1 && sent[0].contains(r#"request: "Change @src/app/mod.rs and @read""#), "{sent:?}");
+    std::fs::remove_dir_all(&dir).ok();
+}
