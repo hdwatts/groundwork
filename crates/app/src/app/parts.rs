@@ -8,6 +8,7 @@ use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{base::SelectableText, *};
 use groundwork_core::model::*;
+use std::collections::HashSet;
 use std::f32::consts::{PI, TAU};
 use std::time::Duration;
 
@@ -289,8 +290,63 @@ pub fn snippet(diff: &[DiffLine], most: usize, cx: &App) -> Div {
         })
 }
 
-/// An entry in full size, for the ticket.
-pub fn entry(id: &str, ix: usize, e: &Entry, cx: &App) -> AnyElement {
+/// Lines of code or tool output shown before the rest is asked for.
+pub const KEEP: usize = 6;
+
+/// The first lines of `text` and how many lines follow them, when there are more than [`KEEP`].
+pub fn compacted(text: &str) -> Option<(&str, usize)> {
+    let text = text.trim_end_matches('\n');
+    let lines = text.split('\n').count();
+    if lines <= KEEP {
+        return None;
+    }
+    let end = text.match_indices('\n').nth(KEEP - 1).map_or(text.len(), |(at, _)| at);
+    Some((&text[..end], lines - KEEP))
+}
+
+/// Shows the rest of a compacted block, or hides it again.
+fn more(
+    key: &SharedString,
+    ix: usize,
+    hidden: usize,
+    line: f32,
+    open: bool,
+    (rest, hover): (u32, u32),
+    cx: &mut Context<super::Shell>,
+) -> AnyElement {
+    let label = match (open, hidden) {
+        (true, _) => "Show less".to_string(),
+        (false, 1) => "Show 1 more line".to_string(),
+        (false, n) => format!("Show {n} more lines"),
+    };
+    let key = key.clone();
+    div()
+        .id(SharedString::from(format!("more-{key}")))
+        .role(Role::Button)
+        .test_support()
+        .aria_label(label.clone())
+        .aria_expanded(open)
+        .w_full()
+        .mt(px(2.))
+        .cursor_pointer()
+        .text_color(c(rest))
+        .hover(move |s| s.text_color(c(hover)))
+        .child(label)
+        .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+            this.toggle_code(key.clone(), ix, px(hidden as f32 * line), e.position(), cx)
+        }))
+        .into_any_element()
+}
+
+/// An entry in full size, for the ticket. Long code shows its first lines until
+/// its key is in `open`.
+pub fn entry(
+    id: &str,
+    ix: usize,
+    e: &Entry,
+    open: &HashSet<SharedString>,
+    cx: &mut Context<super::Shell>,
+) -> AnyElement {
     let row = |mark: AnyElement, top: f32, body: Div| {
         h_flex()
             .w_full()
@@ -300,7 +356,7 @@ pub fn entry(id: &str, ix: usize, e: &Entry, cx: &App) -> AnyElement {
             .child(div().w(px(20.)).flex_none().pt(px(top)).child(mark))
             .child(body.flex_1().min_w_0())
     };
-    let words = |colour: u32, text: &str| {
+    let words = |colour: u32, text: &str, cx: &mut Context<super::Shell>| {
         v_flex()
             .gap(px(6.))
             .max_w(px(760.))
@@ -321,28 +377,42 @@ pub fn entry(id: &str, ix: usize, e: &Entry, cx: &App) -> AnyElement {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(SelectableText::new(key, text))
                                 .into_any_element(),
-                            code::Block::Code(text) => div()
-                                .px(px(12.))
-                                .py(px(8.))
-                                .rounded(px(9.))
-                                .bg(c(0xffffff0a))
-                                .font_family(mono(cx))
-                                .text_size(px(12.5))
-                                .line_height(px(20.))
-                                .child(SelectableText::new(key, text))
-                                .into_any_element(),
+                            code::Block::Code(text) => {
+                                let cut = compacted(&text).map(|(head, n)| (head.to_string(), n));
+                                let shown = open.contains(&key);
+                                let block = div()
+                                    .id(SharedString::from(format!("code-{key}")))
+                                    .test_support()
+                                    .px(px(12.))
+                                    .py(px(8.))
+                                    .rounded(px(9.))
+                                    .bg(c(0xffffff0a))
+                                    .font_family(mono(cx))
+                                    .text_size(px(12.5))
+                                    .line_height(px(20.));
+                                match cut {
+                                    None => block.child(SelectableText::new(key, text)),
+                                    Some((head, hidden)) => block
+                                        .child(SelectableText::new(
+                                            key.clone(),
+                                            if shown { text } else { head },
+                                        ))
+                                        .child(more(&key, ix, hidden, 20., shown, (DIM, SOFT), cx)),
+                                }
+                                .into_any_element()
+                            }
                         }
                     }),
             )
     };
     match e {
         Entry::You(text) => {
-            row(dot(BLUE).into_any_element(), 8., words(YOU, text)).into_any_element()
+            row(dot(BLUE).into_any_element(), 8., words(YOU, text, cx)).into_any_element()
         }
         Entry::Claude(text) => row(
             dot(0xd9dbe1ff).into_any_element(),
             8.,
-            words(0xffffffff, text),
+            words(0xffffffff, text, cx),
         )
         .into_any_element(),
         Entry::Note(text) => row(
@@ -380,15 +450,25 @@ pub fn entry(id: &str, ix: usize, e: &Entry, cx: &App) -> AnyElement {
                         .child(exact(title)),
                 )
                 .when(!detail.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .mt(px(-4.))
-                            .text_size(px(12.5))
-                            .line_height(px(19.))
-                            .text_color(c(DIM))
-                            .line_clamp(6)
-                            .child(exact(detail)),
-                    )
+                    let key = SharedString::from(format!("out-{id}-{ix}"));
+                    let shown = open.contains(&key);
+                    let out = div()
+                        .id(SharedString::from(format!("code-{key}")))
+                        .test_support()
+                        .mt(px(-4.))
+                        .text_size(px(12.5))
+                        .line_height(px(19.))
+                        .text_color(c(DIM));
+                    d.child(match compacted(detail) {
+                        Some((_, hidden)) if shown => out
+                            .child(exact(detail))
+                            .child(more(&key, ix, hidden, 19., true, (SOFT, INK), cx)),
+                        // A single long line still wraps to no more than the kept lines.
+                        Some((head, hidden)) => out
+                            .child(div().line_clamp(KEEP).child(exact(head)))
+                            .child(more(&key, ix, hidden, 19., false, (SOFT, INK), cx)),
+                        None => out.line_clamp(KEEP).child(exact(detail)),
+                    })
                 })
                 .when(!diff.is_empty(), |d| d.child(snippet(diff, 40, cx))),
         )

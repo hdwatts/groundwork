@@ -1148,6 +1148,176 @@ fn a_shell_that_ended_by_itself_is_never_signalled_again(cx: &mut TestAppContext
     assert_eq!(signals(), (sent, false));
 }
 
+impl Rig {
+    /// Adds an entry to the end of a ticket's transcript, and gives its index.
+    fn add_entry(&self, ticket: &str, e: Entry, cx: &mut TestAppContext) -> usize {
+        let mut ix = 0;
+        self.demo.edit(|ws| {
+            let t = ws.tickets.iter_mut().find(|t| t.id == ticket).unwrap();
+            ix = t.transcript.len();
+            t.transcript.push(e);
+        });
+        self.settle(cx);
+        ix
+    }
+
+    fn bounds(&self, id: &str, cx: &mut TestAppContext) -> Option<Bounds<Pixels>> {
+        let id = SharedString::from(id.to_string());
+        self.act(cx, |window, _| window.try_find(id).map(|e| e.bounds()))
+    }
+
+    /// Whether the toggle of a block is there, and whether it is open.
+    fn toggle(&self, id: &str, cx: &mut TestAppContext) -> Option<(bool, String)> {
+        let id = SharedString::from(format!("more-{id}"));
+        self.act(cx, |window, _| {
+            window.try_find(id).map(|e| {
+                (
+                    e.expanded().unwrap(),
+                    e.label().unwrap_or_default().to_string(),
+                )
+            })
+        })
+    }
+
+    /// Height of a block, after checking that the row below starts under it.
+    fn block_height(&self, id: &str, below: &str, cx: &mut TestAppContext) -> f32 {
+        let block = self.bounds(&format!("code-{id}"), cx).expect(id);
+        let next = self.bounds(below, cx).expect(below);
+        assert!(
+            next.top() >= block.bottom(),
+            "{below} overlaps {id}: {next:?} {block:?}"
+        );
+        f32::from(block.size.height)
+    }
+}
+
+fn lines(n: usize) -> String {
+    (1..=n).map(|i| format!("let line_{i} = {i};")).collect::<Vec<_>>().join("\n")
+}
+
+#[gpui_kit::test]
+fn long_code_block_compacts_and_expands(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.click("ticket-retry", cx);
+    let ix = rig.add_entry(
+        "retry",
+        Entry::Claude(format!("Here it is:\n```\n{}\n```\nThat is all.", lines(14))),
+        cx,
+    );
+    let key = format!("t-retry-{ix}-1");
+    let below = "answer-retry-1";
+
+    assert_eq!(rig.toggle(&key, cx), Some((false, "Show 8 more lines".into())));
+    let compact = rig.block_height(&key, below, cx);
+
+    rig.click(SharedString::from(format!("more-{key}")), cx);
+    assert_eq!(rig.toggle(&key, cx), Some((true, "Show less".into())));
+    let open = rig.block_height(&key, below, cx);
+    assert!(
+        (open - compact - 8. * 20.).abs() < 1.,
+        "8 more lines of 20px: {compact} then {open}"
+    );
+
+    rig.click(SharedString::from(format!("more-{key}")), cx);
+    assert_eq!(rig.toggle(&key, cx), Some((false, "Show 8 more lines".into())));
+    assert_eq!(rig.block_height(&key, below, cx), compact);
+}
+
+#[gpui_kit::test]
+fn long_tool_output_compacts_and_expands(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.click("ticket-retry", cx);
+    let ix = rig.add_entry(
+        "retry",
+        Entry::Tool {
+            id: "long".into(),
+            title: "Ran cargo test".into(),
+            detail: lines(10),
+            state: ToolState::Done,
+            diff: vec![],
+        },
+        cx,
+    );
+    let key = format!("out-retry-{ix}");
+    let below = "answer-retry-1";
+
+    assert_eq!(rig.toggle(&key, cx), Some((false, "Show 4 more lines".into())));
+    let compact = rig.block_height(&key, below, cx);
+
+    rig.click(SharedString::from(format!("more-{key}")), cx);
+    assert_eq!(rig.toggle(&key, cx), Some((true, "Show less".into())));
+    let open = rig.block_height(&key, below, cx);
+    assert!(
+        (open - compact - 4. * 19.).abs() < 1.,
+        "4 more lines of 19px: {compact} then {open}"
+    );
+
+    rig.click(SharedString::from(format!("more-{key}")), cx);
+    assert_eq!(rig.toggle(&key, cx), Some((false, "Show 4 more lines".into())));
+    assert_eq!(rig.block_height(&key, below, cx), compact);
+}
+
+#[gpui_kit::test]
+fn prose_and_short_code_are_never_compacted(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.click("ticket-retry", cx);
+    let prose = (1..=40)
+        .map(|i| format!("Paragraph {i} explains another part of the change."))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let ix = rig.add_entry(
+        "retry",
+        Entry::Claude(format!("{prose}\n```\n{}\n```", lines(6))),
+        cx,
+    );
+    // 40 paragraphs, then the code.
+    assert!(rig.bounds(&format!("code-t-retry-{ix}-40"), cx).is_some());
+    let shown = rig.act(cx, |window, _| {
+        use gpui_kit::test::TestQueryExt;
+        window
+            .elements()
+            .iter()
+            .filter(|e| e.path().iter().any(|p| p.to_string().starts_with("more-")))
+            .count()
+    });
+    assert_eq!(shown, 0, "nothing in the transcript has a toggle");
+    let short = rig.add_entry(
+        "retry",
+        Entry::Tool {
+            id: "short".into(),
+            title: "Ran ls".into(),
+            detail: lines(6),
+            state: ToolState::Done,
+            diff: vec![],
+        },
+        cx,
+    );
+    assert!(rig.bounds(&format!("code-out-retry-{short}"), cx).is_some());
+    assert_eq!(rig.toggle(&format!("out-retry-{short}"), cx), None);
+    assert_eq!(rig.toggle(&format!("t-retry-{ix}-40"), cx), None);
+    assert_eq!(parts::compacted(&format!("{}\n", lines(6))), None);
+    assert_eq!(parts::compacted(&lines(7)).map(|(_, n)| n), Some(1));
+}
+
+#[gpui_kit::test]
+fn expanded_code_survives_switching_tickets(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    rig.click("ticket-retry", cx);
+    let ix = rig.add_entry(
+        "retry",
+        Entry::Claude(format!("```\n{}\n```", lines(12))),
+        cx,
+    );
+    let key = format!("t-retry-{ix}-0");
+    rig.click(SharedString::from(format!("more-{key}")), cx);
+    assert_eq!(rig.toggle(&key, cx).map(|t| t.0), Some(true));
+
+    rig.click("ticket-pause", cx);
+    assert_eq!(rig.toggle(&key, cx), None);
+    rig.click("ticket-retry", cx);
+    assert_eq!(rig.toggle(&key, cx), Some((true, "Show less".into())));
+}
+
 // ---- @ in the message field ----
 
 /// A folder with a few files, and some that git ignores.
