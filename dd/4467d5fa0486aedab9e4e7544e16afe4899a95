@@ -1,0 +1,32 @@
+crates/core/src/model.rs
+  s_4efe08597107f3::t_018ddf5a8eb3e6 50-52,236-243
+crates/core/tests/engine.rs
+  s_4efe08597107f3::t_e9070cb717ef82 465-470,472-498
+  s_4efe08597107f3::t_03e5d3343f5457 471
+crates/app/src/app/parts.rs
+  s_4efe08597107f3::t_3af5bc63250b46 216
+crates/core/src/engine.rs
+  s_4efe08597107f3::t_66dbc562303995 508
+  s_4efe08597107f3::t_018ddf5a8eb3e6 682,729-731,873,910-911,1072-1074
+crates/app/src/demo.rs
+  s_4efe08597107f3::t_3af5bc63250b46 75,145,149-154,156-158,280-284,317
+  s_4efe08597107f3::t_66dbc562303995 361
+crates/core/src/store.rs
+  s_4efe08597107f3::t_66dbc562303995 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dd4467d5fa0486aedab9e4e7544e16afe4899a95",
+  "prompts": {},
+  "sessions": {
+    "s_4efe08597107f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3627954f-0996-4a6f-b45d-a3463a88047d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
