@@ -1,0 +1,64 @@
+crates/core/tests/lsp.rs
+  s_ac2d49e5202092::t_a71733fafb4eec 88
+  s_ac2d49e5202092::t_a0a3920354be79 1-87,89-480
+  s_ac2d49e5202092::t_29424fff2652bd 481-504
+crates/app/src/app/shell.rs
+  s_ac2d49e5202092::t_0d7450cf281183 72-73
+crates/core/src/lsp/fake.rs
+  s_ac2d49e5202092::t_04f1f212e6430d 1-10,12-28,30-302
+  s_ac2d49e5202092::t_9a0df6dd9cdf18 11,29
+  s_ac2d49e5202092::t_9d8d9d5e34f733 303-317
+crates/app/Cargo.toml
+  s_ac2d49e5202092::t_1f399c649c6b2d 18-19
+crates/core/src/bin/fake-lsp.rs
+  s_ac2d49e5202092::t_c1cca799b4cdfb 1-10
+rust-toolchain.toml
+  s_ac2d49e5202092::t_27e3286d46c4c1 3
+crates/app/src/app/files.rs
+  s_ac2d49e5202092::t_434c4a2a6cb3d2 17-18,42,45,58-59,67-68,85,91-95,478,667,709-711
+  s_ac2d49e5202092::t_d1ebb812d6ed5e 75,700,713
+  s_ac2d49e5202092::t_2f9f586a0c0fc9 719-725,1209-1210,1242,1259-1261
+  s_ac2d49e5202092::t_430479801bb846 581,648,697-698,726-731,755
+  s_ac2d49e5202092::t_6f0f984d632941 621-622,636,646-647
+docs/BUILD.md
+  s_ac2d49e5202092::t_797d9d43727bf3 9,13,26,112-117
+crates/app/src/app/tests.rs
+  s_ac2d49e5202092::t_5704f5cf15f5b2 1925-1928
+  s_ac2d49e5202092::t_751aa5680123d6 1909-1924,1929-2074
+crates/app/src/app/servers.rs
+  s_ac2d49e5202092::t_e52fd418d7b266 14,162
+  s_ac2d49e5202092::t_283b4abe49350d 34-35,342,353,458
+  s_ac2d49e5202092::t_1443a960a11efe 1-13,15-33,36-161,163-341,343-352,354-457,459-703
+crates/core/src/lsp.rs
+  s_ac2d49e5202092::t_a71733fafb4eec 668-670
+  s_ac2d49e5202092::t_ec8276439f5755 23,596,610,896-897,917,938,1076-1082
+  s_ac2d49e5202092::t_076db517c35104 408-414
+  s_ac2d49e5202092::t_7148468061e921 1-22,24-304,308-317,319-407,415-475,479-494,496-499,509-539,543-595,597-609,611-653,657-667,671-895,898-916,918-937,939-1075,1083-1370
+  s_ac2d49e5202092::t_b87c3a88db4657 305-307,318,476-478,495,500-508,540-542,654-656
+crates/app/src/app/mod.rs
+  s_ac2d49e5202092::t_0d7450cf281183 142-143
+  s_ac2d49e5202092::t_1f399c649c6b2d 12,43-44,137-141,163,198-206,245-246,339-341,476-477,554,598-599
+  s_ac2d49e5202092::t_a71733fafb4eec 508-509
+crates/app/src/app/sheets.rs
+  s_ac2d49e5202092::t_0d7450cf281183 57,134
+Cargo.lock
+  s_ac2d49e5202092::t_de60afc656ae96 3290
+crates/core/src/lib.rs
+  s_ac2d49e5202092::t_056dab0697c6a1 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d414037a1519d6821ffd5ed4ab763b11c07ea9c",
+  "prompts": {},
+  "sessions": {
+    "s_ac2d49e5202092": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3ea93c-44da-4b29-b731-090137af52d0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Howard Dean Watts <howard@hdwatts.com>"
+    }
+  }
+}
