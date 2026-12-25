@@ -131,6 +131,20 @@ fn a_draft_survives_snapshots_and_numbers_are_typed_not_answered(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn a_question_can_be_answered_in_words(cx: &mut TestAppContext) {
+    let rig = start(cx, false);
+    let hint = |cx: &mut TestAppContext| rig.shell.read_with(cx, |s, _| super::hint(s.ticket("retry").unwrap()));
+    assert_eq!(hint(cx), "Or type an answer");
+    rig.click("ticket-retry", cx);
+    rig.focus_draft("retry", cx);
+    rig.type_text("Why not both?", cx);
+    rig.press("enter", cx);
+    assert_eq!(rig.sent(), [r#"Say("retry", "Why not both?")"#]);
+    assert!(!rig.shows("answer-retry-1", cx));
+    assert_eq!(hint(cx), "Message");
+}
+
+#[gpui_kit::test]
 fn creates_a_ticket(cx: &mut TestAppContext) {
     let rig = start(cx, false);
     rig.press("cmd-n", cx);
