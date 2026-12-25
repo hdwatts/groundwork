@@ -134,7 +134,7 @@ impl Shell {
             return div().into_any_element();
         };
         match t.transcript.get(ix) {
-            Some(e) => parts::entry(&t.id, ix, e, cx),
+            Some(e) => parts::entry(&t.id, ix, e, &self.expanded, cx),
             None => div()
                 .px(px(24.))
                 .pt(px(4.))
@@ -149,6 +149,31 @@ impl Shell {
                 }))
                 .into_any_element(),
         }
+    }
+
+    /// Opens or compacts a block in transcript row `ix`. `hidden` is how much it
+    /// grows or shrinks by, and `at` where its toggle was pressed.
+    pub fn toggle_code(
+        &mut self,
+        key: SharedString,
+        ix: usize,
+        hidden: Pixels,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let compacting = self.expanded.remove(&key);
+        if !compacting {
+            self.expanded.insert(key);
+        }
+        if let Some(log) = self.open.as_ref().and_then(|id| self.logs.get(id)) {
+            // A toggle pressed far down a long block would end up above the screen,
+            // so the list follows it up instead.
+            if compacting && at.y - hidden < log.list.viewport_bounds().top() {
+                log.list.scroll_by(-hidden);
+            }
+            log.list.remeasure_items(ix..ix + 1);
+        }
+        cx.notify();
     }
 
     /// The open question with its answers. The text is always complete.

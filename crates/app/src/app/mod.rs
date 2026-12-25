@@ -20,7 +20,7 @@ use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::*;
 use groundwork_core::engine::Backend;
 use groundwork_core::model::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -302,6 +302,8 @@ pub struct Shell {
     cards: ScrollHandle,
     drafts: HashMap<TicketId, Draft>,
     logs: HashMap<TicketId, Log>,
+    /// Compacted code the person opened, until the app quits.
+    expanded: HashSet<SharedString>,
     changes: HashMap<TicketId, changes::Changes>,
     files: HashMap<TicketId, files::Files>,
     terminals: HashMap<TicketId, terminal::Terminal>,
@@ -422,6 +424,7 @@ impl Shell {
             cards: ScrollHandle::new(),
             drafts: HashMap::new(),
             logs: HashMap::new(),
+            expanded: HashSet::new(),
             changes: HashMap::new(),
             files: HashMap::new(),
             terminals: HashMap::new(),
