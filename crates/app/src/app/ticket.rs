@@ -255,7 +255,7 @@ impl Shell {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(message_field(&draft, &t.title)),
+                    .child(self.with_at_menu(at::Field::Draft(t.id.clone()), message_field(&draft, &t.title), cx)),
             )
             .when(busy(t), |d| {
                 d.child(

@@ -140,7 +140,7 @@ impl Shell {
                             .bg(c(0xffffff12))
                             .border_1()
                             .border_color(c(0xffffff14))
-                            .child(message_field(&draft, &t.title)),
+                            .child(self.with_at_menu(at::Field::Draft(t.id.clone()), message_field(&draft, &t.title), cx)),
                     )
                     .into_any_element()
             }

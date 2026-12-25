@@ -1,6 +1,7 @@
 //! The window. Draws a [`Workspace`], sends [`Command`]s, holds only interface state:
 //! what is open, what is being typed, where a list is scrolled.
 
+mod at;
 mod changes;
 mod code;
 mod files;
@@ -144,6 +145,7 @@ fn init(cx: &mut App) {
         KeyBinding::new("4", Answer(3), no_field),
     ]);
     terminal::bind(cx);
+    at::bind(cx);
     menus(cx);
 }
 
@@ -236,6 +238,7 @@ pub enum After {
 
 struct Draft {
     text: Entity<TextareaState>,
+    at: at::At,
     _events: Subscription,
 }
 
@@ -292,6 +295,8 @@ pub struct Shell {
     panels: Entity<ResizableState>,
     cards: ScrollHandle,
     drafts: HashMap<TicketId, Draft>,
+    /// What `@` lists, per folder.
+    at_lists: HashMap<std::path::PathBuf, at::Listing>,
     logs: HashMap<TicketId, Log>,
     changes: HashMap<TicketId, changes::Changes>,
     files: HashMap<TicketId, files::Files>,
@@ -315,9 +320,14 @@ pub struct Shell {
     editor: Option<sheets::Editor>,
     inspector: ScrollHandle,
     request: Entity<TextareaState>,
+    /// The `@` menu of the request.
+    request_at: at::At,
+    /// The window's size when it was last drawn, for placing menus.
+    viewport: Size<Pixels>,
     lines: Vec<NewLine>,
     comment: Entity<InputState>,
     _tasks: Vec<Task<()>>,
+    _request_events: Subscription,
     _events: Vec<Subscription>,
 }
 
@@ -361,6 +371,11 @@ impl Shell {
             TextareaState::new(window, cx)
                 .auto_grow(3, 10)
                 .placeholder("What do you need?")
+        });
+        let on_request = cx.subscribe_in(&request, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.at_changed(&at::Field::Request, cx);
+            }
         });
         let comment = cx.new(|cx| InputState::new(window, cx).placeholder("Comment"));
         let on_comment = cx.subscribe_in(
@@ -412,6 +427,7 @@ impl Shell {
             panels: cx.new(|_| ResizableState::default()),
             cards: ScrollHandle::new(),
             drafts: HashMap::new(),
+            at_lists: HashMap::new(),
             logs: HashMap::new(),
             changes: HashMap::new(),
             files: HashMap::new(),
@@ -429,9 +445,12 @@ impl Shell {
             editor: None,
             inspector: ScrollHandle::new(),
             request,
+            request_at: at::At::default(),
+            viewport: window.viewport_size(),
             lines: vec![],
             comment,
             _tasks: vec![listen],
+            _request_events: on_request,
             _events: vec![on_comment, on_quit],
         };
         this.add_line(window, cx);
@@ -575,22 +594,29 @@ impl Shell {
         let _events = cx.subscribe_in(
             &text,
             window,
-            move |this, _, event: &InputEvent, window, cx| {
-                if matches!(
-                    event,
-                    InputEvent::PressEnter {
-                        secondary: false,
-                        shift: false
-                    }
-                ) {
+            move |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.at_changed(&at::Field::Draft(ticket.clone()), cx),
+                // While the menu is open, Enter picks from it.
+                InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false,
+                } if this.at_open(&at::Field::Draft(ticket.clone())) => {
+                    this.at_pick(&at::Field::Draft(ticket.clone()), window, cx)
+                }
+                InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false,
+                } => {
                     this.say(&ticket, window, cx);
                 }
+                _ => {}
             },
         );
         self.drafts.insert(
             id.into(),
             Draft {
                 text: text.clone(),
+                at: at::At::default(),
                 _events,
             },
         );
@@ -607,6 +633,9 @@ impl Shell {
             return false;
         }
         draft.text.update(cx, |d, cx| d.set_value("", window, cx));
+        if let Some(d) = self.drafts.get_mut(id) {
+            d.at.clear();
+        }
         if let Some(log) = self.logs.get(id) {
             log.list.set_follow_mode(FollowMode::Tail);
         }
