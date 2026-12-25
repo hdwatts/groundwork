@@ -505,6 +505,7 @@ impl Worker {
             session: None,
             created: now(),
             tokens: 0,
+            thinking: false,
         });
         self.dirty.insert(id.clone());
         if shape {
@@ -678,6 +679,7 @@ impl Worker {
                 if let Some(t) = self.ticket(id) {
                     t.state = if read_only { State::Shaping } else { State::Working };
                     t.status = "Starting".into();
+                    t.thinking = true;
                 }
                 let (tx, ticket) = (self.tx.clone(), id.to_string());
                 thread::spawn(move || {
@@ -701,6 +703,11 @@ impl Worker {
         if t.state == State::Merged {
             return;
         }
+        // While a question is open the agent waits for it and reads nothing else.
+        if from_person && self.answer_in_words(id, text) {
+            return;
+        }
+        let Some(t) = self.ticket(id) else { return };
         if from_person {
             t.transcript.push(Entry::You(text.to_string()));
         }
@@ -724,12 +731,35 @@ impl Worker {
         let sent = self.live.get(id).and_then(|l| l.session.as_ref()).is_some_and(|s| s.say(text).is_ok());
         if sent {
             self.set(id, if shaping { State::Shaping } else { State::Working }, "Thinking");
+            if let Some(t) = self.ticket(id) {
+                t.thinking = true;
+            }
         } else if self.peek(id).is_some_and(|t| t.place.is_none()) && !shaping {
             // Never got as far as a working copy. The message is in the transcript, which the build includes.
             self.build(id);
         } else {
             self.start_session(id, shaping, text);
         }
+    }
+
+    /// What the person typed is the answer to the question on screen. For a permission it is a no
+    /// with the reason, never a yes. False if nothing was asked.
+    fn answer_in_words(&mut self, id: &str, text: &str) -> bool {
+        let live = self.live(id);
+        let Some(p) = live.waiting.pop_front() else { return false };
+        live.rounds = 0;
+        let _ = p.reply.send(match p.question.kind {
+            QuestionKind::Decision => json!(text),
+            QuestionKind::Permission => denied(&format!("The person did not allow this. They said: {text}")),
+        });
+        if let Some(t) = self.ticket(id) {
+            t.transcript.push(Entry::You(match p.question.kind {
+                QuestionKind::Decision => format!("{}\n{text}", p.question.text),
+                QuestionKind::Permission => format!("{NO}: {}\n{text}", p.question.text),
+            }));
+        }
+        self.show_next_question(id);
+        true
     }
 
     fn answer(&mut self, id: &str, question: &str, choice: usize) {
@@ -865,6 +895,7 @@ impl Worker {
             Event::TurnDone { ok, message, tokens } => {
                 if let Some(t) = self.ticket(id) {
                     t.tokens += tokens;
+                    t.thinking = false;
                 }
                 self.drop_questions(id);
                 let shaping = self.peek(id).is_some_and(|t| t.state == State::Shaping);
@@ -901,7 +932,8 @@ impl Worker {
                     }
                     return;
                 }
-                if self.peek(id).is_some_and(|t| t.state == State::Working || t.state == State::Shaping && t.status != "Ready to build") {
+                let thinking = self.ticket(id).is_some_and(|t| std::mem::take(&mut t.thinking));
+                if self.peek(id).is_some_and(|t| t.state == State::Working || t.state == State::Shaping && thinking) {
                     let why = if stderr.trim().is_empty() { format!("exit code {code:?}") } else { tail(&stderr, 600) };
                     self.fail(id, "Claude Code stopped", why);
                 }
@@ -1062,6 +1094,9 @@ impl Worker {
     }
 
     fn end_session(&mut self, id: &str) {
+        if let Some(t) = self.ticket(id) {
+            t.thinking = false;
+        }
         let Some(live) = self.live.get_mut(id) else { return };
         live.run = 0;
         if let Some(session) = live.session.take() {
@@ -1468,6 +1503,8 @@ fn shaping_message(request: &str) -> String {
          1. Look at how the code does similar things today, and tell me briefly, naming files.\n\
          2. Ask me the few questions that really matter, one at a time, with the AskUserQuestion tool.\n\
          3. Propose what must be true when this is done in a block exactly like this: short lines, each with a command that proves it where possible.\n\n{}\n\n\
+         Look up every package, file and script a command names; don't guess them from folder names. \
+         A command must fail while its line is not true yet, so mind that a test filter that matches nothing passes.\n\
          Then stop.",
         proposal::DONE_WHEN
     )
@@ -1519,9 +1556,14 @@ fn commit_message(t: &Ticket) -> String {
 }
 
 fn permission(allow: bool) -> Value {
-    let decision =
-        if allow { json!({ "behavior": "allow" }) } else { json!({ "behavior": "deny", "message": "The person said no." }) };
-    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
+    if !allow {
+        return denied("The person said no.");
+    }
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "allow" } } })
+}
+
+fn denied(why: &str) -> Value {
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "deny", "message": why } } })
 }
 
 /// Null withdraws a question and denies a hook.

@@ -267,6 +267,15 @@ const SETTLE: Duration = Duration::from_millis(700);
 /// The same for answering with a number key.
 const ANSWER: Duration = Duration::from_millis(500);
 
+/// What sending a message does now. While a question is open it is the answer.
+fn hint(t: &Ticket) -> &'static str {
+    match t.question.as_ref().map(|q| q.kind) {
+        Some(QuestionKind::Decision) => "Or type an answer",
+        Some(QuestionKind::Permission) => "No, because…",
+        None => "Message",
+    }
+}
+
 fn settled(since: Instant, wait: Duration, cx: &App) -> bool {
     cx.background_executor().now().saturating_duration_since(since) >= wait
 }
@@ -491,6 +500,12 @@ impl Shell {
         self.drafts.retain(|id, _| !gone(id));
         self.changes.retain(|id, _| !gone(id));
         self.files.retain(|id, _| !gone(id));
+        for t in &ws.tickets {
+            let changed = before.tickets.iter().find(|b| b.id == t.id).is_none_or(|b| hint(b) != hint(t));
+            if changed && let Some(d) = self.drafts.get(&t.id) {
+                d.text.update(cx, |s, cx| s.set_placeholder(hint(t), window, cx));
+            }
+        }
         self.end_terminals();
         if self.open.as_ref().is_some_and(gone) {
             self.show(None, window, cx);
@@ -584,11 +599,12 @@ impl Shell {
         if let Some(d) = self.drafts.get(id) {
             return d.text.clone();
         }
+        let hint = self.ticket(id).map_or("Message", hint);
         let text = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 8)
                 .submit_on_enter(true)
-                .placeholder("Message")
+                .placeholder(hint)
         });
         let ticket = id.to_string();
         let _events = cx.subscribe_in(

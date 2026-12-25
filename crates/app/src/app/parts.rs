@@ -213,7 +213,7 @@ pub fn result_name(result: &Outcome) -> &'static str {
 // ---- states ----
 
 pub fn busy(t: &Ticket) -> bool {
-    matches!(t.state, State::Working | State::Checking) && t.question.is_none()
+    t.busy()
 }
 
 /// Waits for an answer or a decision. A finished ticket waits too, but gets its own group.

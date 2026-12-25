@@ -108,6 +108,7 @@ mod tests {
             session: None,
             created,
             tokens: 7,
+            thinking: false,
         }
     }
 

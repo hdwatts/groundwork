@@ -72,7 +72,7 @@ impl Demo {
         let Inside { ws, script, .. } = &mut *inside;
         let mut spent = 0;
         for t in &mut ws.tickets {
-            if matches!(t.state, State::Working | State::Checking) && t.question.is_none() {
+            if t.busy() {
                 step(t, script.entry(t.id.clone()).or_default());
                 t.tokens += 2_300;
                 spent += 2_300;
@@ -142,18 +142,20 @@ impl Inside {
                 },
             );
             t.status = if shape { "Shaping" } else { "Starting" }.into();
+            t.thinking = shape;
             t.done_when = done_when;
             t.transcript = vec![Entry::You(request.clone())];
             t.request = request;
-            if shape {
-                t.question = Some(question(
-                    "q1",
-                    "Who is it for?",
-                    &[("Everyone", ""), ("Admins only", "")],
-                ));
+            let steps = if shape {
+                VecDeque::from([
+                    Step::Tool("Read 18 files"),
+                    Step::Tool("Searched for “account”"),
+                    Step::Ask("Who is it for?", [("Everyone", ""), ("Admins only", "")]),
+                ])
             } else {
-                self.script.insert(id, generic(t.done_when.len()));
-            }
+                generic(t.done_when.len())
+            };
+            self.script.insert(id, steps);
             self.ws.tickets.push(t);
             return;
         }
@@ -199,6 +201,7 @@ impl Inside {
             }
             Command::Say(_, text) => {
                 t.transcript.push(Entry::You(text));
+                t.question = None;
                 if matches!(t.state, State::Ready | State::Stopped) {
                     work(t);
                 }
@@ -275,6 +278,11 @@ fn step(t: &mut Ticket, script: &mut VecDeque<Step>) {
         }
     }
     let Some(next) = script.pop_front() else {
+        if t.state == State::Shaping {
+            t.thinking = false;
+            t.status = "Ready to build".into();
+            return;
+        }
         t.state = State::Ready;
         t.status = "Ready".into();
         return;
@@ -307,6 +315,7 @@ fn step(t: &mut Ticket, script: &mut VecDeque<Step>) {
         }
         Step::Ask(text, options) => {
             t.status = "A question".into();
+            t.thinking = false;
             t.question = Some(question("q-next", text, &options));
         }
     }
@@ -350,6 +359,7 @@ fn ticket(id: &str, title: impl Into<String>, state: State) -> Ticket {
         session: None,
         created: now(),
         tokens: 48_000,
+        thinking: false,
     }
 }
 
