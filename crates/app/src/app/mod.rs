@@ -311,6 +311,8 @@ pub struct Shell {
     expanded: HashSet<SharedString>,
     /// Parents whose children are hidden, in the sidebar and on All cards alike.
     folded: HashSet<TicketId>,
+    /// Tickets whose proven lines the person opened.
+    proven_open: HashSet<TicketId>,
     changes: HashMap<TicketId, changes::Changes>,
     files: HashMap<TicketId, files::Files>,
     terminals: HashMap<TicketId, terminal::Terminal>,
@@ -444,6 +446,7 @@ impl Shell {
             logs: HashMap::new(),
             expanded: HashSet::new(),
             folded: HashSet::new(),
+            proven_open: HashSet::new(),
             changes: HashMap::new(),
             files: HashMap::new(),
             terminals: HashMap::new(),
