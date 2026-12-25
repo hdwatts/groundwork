@@ -47,6 +47,15 @@ pub struct Ticket {
     pub session: Option<String>,
     pub created: Time,
     pub tokens: u64,
+    /// The ticket this one is a part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TicketId>,
+    /// Tickets this one was split into, in order. A ticket with children has no worktree of its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<TicketId>,
+    /// Separate tickets an agent proposed while shaping, until the person presses Build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub split: Vec<Part>,
     /// The agent is in the middle of a turn. No turn outlives the app, so it is never saved.
     #[serde(skip)]
     pub thinking: bool,
@@ -67,8 +76,15 @@ pub enum State {
     Merged,
 }
 
+/// One ticket of a proposed split.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    pub request: String,
+    pub done_when: Vec<Line>,
+}
+
 /// One line of Done when.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     pub text: String,
     pub check: Check,
@@ -211,6 +227,8 @@ pub enum Command {
     /// Carries the lines the person saw. Pressing Build approves running their commands, and an
     /// agent may have proposed another line a moment later.
     Build(TicketId, Vec<Line>),
+    /// Build a proposed split as one child ticket per part, with the parts the person saw.
+    Split(TicketId, Vec<Part>),
     Say(TicketId, String),
     Answer { ticket: TicketId, question: String, choice: usize },
     SetLines(TicketId, Vec<Line>),
@@ -230,16 +248,62 @@ pub enum Command {
     Saved(TicketId),
 }
 
+impl Workspace {
+    /// The children of a ticket that are still here, in order.
+    pub fn children<'a>(&'a self, parent: &'a Ticket) -> impl Iterator<Item = &'a Ticket> + 'a {
+        parent.children.iter().filter_map(|id| self.tickets.iter().find(|t| t.id == *id))
+    }
+
+    /// How many of a parent's children are merged, of those still here.
+    pub fn merged_of(&self, parent: &str) -> (usize, usize) {
+        let Some(p) = self.tickets.iter().find(|t| t.id == parent) else { return (0, 0) };
+        let children: Vec<&Ticket> = self.children(p).collect();
+        (children.iter().filter(|c| c.state == State::Merged).count(), children.len())
+    }
+
+    /// Brings each parent in line with its children: Merged once every child left is, working
+    /// until then. Returns the parents that changed.
+    pub fn roll_up(&mut self) -> Vec<TicketId> {
+        let mut changed = vec![];
+        for i in 0..self.tickets.len() {
+            if !self.tickets[i].is_parent() {
+                continue;
+            }
+            let (merged, all) = self.merged_of(&self.tickets[i].id);
+            let state = if merged == all { State::Merged } else { State::Working };
+            let status = if all == 0 { "Nothing merged".to_string() } else { format!("{merged} of {all} merged") };
+            let t = &mut self.tickets[i];
+            if t.state == state && t.status == status {
+                continue;
+            }
+            if state == State::Merged && t.state != State::Merged {
+                t.transcript.push(Entry::Note("Merged".into()));
+            }
+            t.state = state;
+            t.status = status;
+            changed.push(t.id.clone());
+        }
+        changed
+    }
+}
+
 impl Ticket {
+    /// Split into child tickets. Its children do the work and wait for the person.
+    pub fn is_parent(&self) -> bool {
+        !self.children.is_empty()
+    }
+
     pub fn needs_you(&self) -> bool {
-        self.question.is_some()
-            || self.state == State::Shaping && !self.thinking
-            || matches!(self.state, State::Ready | State::Stopped)
+        !self.is_parent()
+            && (self.question.is_some()
+                || self.state == State::Shaping && !self.thinking
+                || matches!(self.state, State::Ready | State::Stopped))
     }
 
     /// An agent or a check is at work, and nothing waits for the person.
     pub fn busy(&self) -> bool {
-        self.question.is_none()
+        !self.is_parent()
+            && self.question.is_none()
             && (matches!(self.state, State::Working | State::Checking) || self.state == State::Shaping && self.thinking)
     }
 

@@ -167,12 +167,35 @@ pub fn ring(place: &'static str, t: &Ticket, cx: &App) -> AnyElement {
             GREY
         });
     }
+    turning(place, &t.id, colours, busy(t), cx)
+}
+
+/// One arc per child of a parent, merged ones first.
+pub fn family_ring(place: &'static str, ws: &Workspace, parent: &Ticket, cx: &App) -> AnyElement {
+    let children: Vec<&Ticket> = ws.children(parent).collect();
+    let mut colours: Vec<u32> = children
+        .iter()
+        .map(|t| match t.state {
+            State::Merged => GREEN,
+            _ if asks(t) => PINK,
+            _ if finished(t) => BLUE,
+            _ => GREY,
+        })
+        .collect();
+    colours.sort_by_key(|x| *x != GREEN);
+    if colours.is_empty() {
+        colours.push(GREEN);
+    }
+    turning(place, &parent.id, colours, children.iter().any(|t| busy(t)), cx)
+}
+
+fn turning(place: &'static str, id: &str, colours: Vec<u32>, busy: bool, cx: &App) -> AnyElement {
     let ring = Ring { colours, turn: 0. };
-    if !busy(t) || cx.reduce_motion() {
+    if !busy || cx.reduce_motion() {
         return ring.into_any_element();
     }
     ring.with_animation(
-        SharedString::from(format!("{place}-ring-{}", t.id)),
+        SharedString::from(format!("{place}-ring-{id}")),
         Animation::new(Duration::from_millis(1600))
             .repeat_synced()
             .with_max_fps(30.),
@@ -224,6 +247,65 @@ pub fn asks(t: &Ticket) -> bool {
 
 pub fn finished(t: &Ticket) -> bool {
     t.question.is_none() && t.state == State::Ready
+}
+
+/// The groups of the sidebar, in order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Group {
+    NeedsYou,
+    Ready,
+    Working,
+    Merged,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [Group::NeedsYou, Group::Ready, Group::Working, Group::Merged];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::NeedsYou => "Needs you",
+            Group::Ready => "Ready",
+            Group::Working => "Working",
+            Group::Merged => "Merged",
+        }
+    }
+}
+
+fn own_group(t: &Ticket) -> Option<Group> {
+    if asks(t) {
+        Some(Group::NeedsYou)
+    } else if finished(t) {
+        Some(Group::Ready)
+    } else if busy(t) {
+        Some(Group::Working)
+    } else if t.state == State::Merged && t.question.is_none() {
+        Some(Group::Merged)
+    } else {
+        None
+    }
+}
+
+/// Where a ticket goes in the sidebar. A parent goes where its most urgent child would.
+pub fn group(ws: &Workspace, t: &Ticket) -> Option<Group> {
+    if !t.is_parent() {
+        return own_group(t);
+    }
+    let most = ws.children(t).filter_map(own_group).min();
+    match most {
+        Some(Group::Merged) | None if t.state == State::Merged => Some(Group::Merged),
+        Some(Group::Merged) | None => Some(Group::Working),
+        some => some,
+    }
+}
+
+/// A child whose parent is here is drawn under it.
+pub fn top_level(ws: &Workspace, t: &Ticket) -> bool {
+    t.parent.as_ref().is_none_or(|p| !ws.tickets.iter().any(|o| o.id == *p))
+}
+
+/// How many children of a parent wait for the person.
+pub fn children_asking(ws: &Workspace, t: &Ticket) -> usize {
+    ws.children(t).filter(|c| asks(c)).count()
 }
 
 // ---- transcript ----

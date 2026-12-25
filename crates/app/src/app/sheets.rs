@@ -607,18 +607,29 @@ impl Shell {
     fn discard_sheet(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.ticket(id)?;
         let id = t.id.clone();
+        let children: Vec<&Ticket> = self.ws.children(t).collect();
+        let title = match children.len() {
+            0 => format!("Discard “{}”?", t.title),
+            1 => format!("Discard “{}” and its ticket?", t.title),
+            n => format!("Discard “{}” and its {n} tickets?", t.title),
+        };
+        let places: Vec<&Place> = t.place.iter().chain(children.iter().filter_map(|c| c.place.as_ref())).collect();
         Some(
             v_flex()
                 .p(px(18.))
                 .gap(px(4.))
                 .child(
                     div()
+                        .id("discard-title")
+                        .role(Role::Heading)
+                        .test_support()
+                        .aria_label(title.clone())
                         .text_size(px(15.5))
                         .line_height(px(21.))
                         .font_weight(FontWeight(650.))
-                        .child(format!("Discard “{}”?", t.title)),
+                        .child(title),
                 )
-                .children(t.place.as_ref().map(|p| {
+                .children(places.into_iter().map(|p| {
                     div()
                         .font_family(mono(cx))
                         .text_size(px(12.5))

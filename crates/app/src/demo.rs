@@ -41,6 +41,7 @@ impl Demo {
     /// `large` adds a ticket with a 5,000 entry transcript and a 5,000 line diff.
     pub fn new(out: Sender<Arc<Workspace>>, large: bool) -> Arc<Demo> {
         let mut inside = sample();
+        inside.ws.roll_up();
         if large {
             add_large(&mut inside);
         }
@@ -79,6 +80,7 @@ impl Demo {
             }
         }
         ws.usage.tokens += spent;
+        ws.roll_up();
         if spent > 0 {
             self.publish(&inside);
         }
@@ -93,6 +95,7 @@ impl Demo {
     pub fn edit(&self, change: impl FnOnce(&mut Workspace)) {
         let mut inside = self.lock();
         change(&mut inside.ws);
+        inside.ws.roll_up();
         self.publish(&inside);
     }
 
@@ -110,6 +113,7 @@ impl Backend for Demo {
         let mut inside = self.lock();
         inside.sent.push(command.clone());
         inside.apply(command);
+        inside.ws.roll_up();
         self.publish(&inside);
     }
 
@@ -159,6 +163,35 @@ impl Inside {
             self.ws.tickets.push(t);
             return;
         }
+        if let Command::Split(id, parts) = &command {
+            let Some(ix) = self.ws.tickets.iter().position(|t| t.id == *id && !t.is_parent()) else {
+                return;
+            };
+            let mut children = vec![];
+            for part in parts {
+                self.made += 1;
+                let child = format!("new-{}", self.made);
+                let mut t = ticket(&child, title(&part.request), State::Working);
+                t.status = "Starting".into();
+                t.done_when = part.done_when.clone();
+                t.transcript = vec![Entry::You(part.request.clone())];
+                t.request = part.request.clone();
+                t.parent = Some(id.clone());
+                self.script.insert(child.clone(), generic(t.done_when.len()));
+                self.ws.tickets.push(t);
+                children.push(child);
+            }
+            let t = &mut self.ws.tickets[ix];
+            t.transcript.push(Entry::Note(format!("Split into {} tickets", children.len())));
+            t.children = children;
+            t.approved = true;
+            t.split.clear();
+            t.done_when.clear();
+            t.place = None;
+            t.thinking = false;
+            t.question = None;
+            return;
+        }
         if let Command::Trust(commands) = &command {
             if self.ws.trust.as_ref() == Some(commands) {
                 self.ws.trust = None;
@@ -166,7 +199,7 @@ impl Inside {
             return;
         }
         let id = match &command {
-            Command::New { .. } | Command::Trust(_) => return,
+            Command::New { .. } | Command::Trust(_) | Command::Split(..) => return,
             Command::Build(id, _)
             | Command::Say(id, _)
             | Command::SetLines(id, _)
@@ -182,6 +215,12 @@ impl Inside {
         let Some(ix) = self.ws.tickets.iter().position(|t| t.id == id) else {
             return;
         };
+        if self.ws.tickets[ix].is_parent() {
+            if matches!(command, Command::Discard(_)) {
+                self.ws.tickets.retain(|t| t.id != id && t.parent.as_ref() != Some(&id));
+            }
+            return;
+        }
         let t = &mut self.ws.tickets[ix];
         let lines = t.done_when.len();
         let mut work = |t: &mut Ticket| {
@@ -195,6 +234,7 @@ impl Inside {
         match command {
             Command::Build(_, lines) => {
                 t.done_when = lines;
+                t.split.clear();
                 t.approved = true;
                 t.question = None;
                 work(t);
@@ -262,7 +302,7 @@ impl Inside {
                 self.ws.tickets.remove(ix);
             }
             Command::Saved(_) => t.done_when.iter_mut().for_each(|l| l.result = Outcome::NotRun),
-            Command::New { .. } | Command::Trust(_) => {}
+            Command::New { .. } | Command::Trust(_) | Command::Split(..) => {}
         }
     }
 }
@@ -359,6 +399,9 @@ fn ticket(id: &str, title: impl Into<String>, state: State) -> Ticket {
         session: None,
         created: now(),
         tokens: 48_000,
+        parent: None,
+        children: vec![],
+        split: vec![],
         thinking: false,
     }
 }
@@ -701,6 +744,62 @@ fn sample() -> Inside {
         Entry::Note("Merged".into()),
     ];
 
+    let mut exports = ticket("exports", "Invoice exports and reminders", State::Working);
+    exports.place = None;
+    exports.request = "Let people export invoices as CSV and PDF, and remind customers about unpaid ones.".into();
+    exports.children = vec!["csv".into(), "pdf".into(), "remind".into()];
+    exports.transcript = vec![
+        you("Let people export invoices as CSV and PDF, and remind customers about unpaid ones."),
+        done("Read 21 files"),
+        say("These are three separate changes, so I propose three tickets."),
+        Entry::Note("Split into 3 tickets".into()),
+    ];
+
+    let mut csv = ticket("csv", "Export invoices as CSV", State::Working);
+    csv.parent = Some("exports".into());
+    csv.status = "Edited export.rb".into();
+    csv.done_when = vec![
+        line(
+            "Columns match the table",
+            cmd("bin/rspec spec/exports/columns_spec.rb"),
+            passed("4 examples, 0 failures"),
+        ),
+        line("10,000 rows stay under 200 MB", cmd("bin/bench export"), Outcome::NotRun),
+    ];
+    csv.transcript = vec![
+        you("Export invoices as CSV."),
+        done("Read invoices_controller.rb"),
+        tool("Edited export.rb", ToolState::Running),
+    ];
+
+    let mut pdf = ticket("pdf", "Download invoices as PDF", State::Merged);
+    pdf.parent = Some("exports".into());
+    pdf.place = None;
+    pdf.status = "Merged".into();
+    pdf.done_when = vec![line(
+        "One page per invoice",
+        cmd("bin/rspec spec/pdf/pages_spec.rb"),
+        passed("2 examples, 0 failures"),
+    )];
+    pdf.transcript = vec![
+        you("Download invoices as PDF."),
+        say("Done. Each invoice is one page."),
+        Entry::Note("Merged".into()),
+    ];
+
+    let mut remind = ticket("remind", "Remind about unpaid invoices", State::Working);
+    remind.parent = Some("exports".into());
+    remind.status = "Read reminder_mailer.rb".into();
+    remind.done_when = vec![line(
+        "One reminder a week at most",
+        cmd("bin/rspec spec/reminders/schedule_spec.rb"),
+        Outcome::NotRun,
+    )];
+    remind.transcript = vec![
+        you("Remind customers about unpaid invoices."),
+        tool("Read reminder_mailer.rb", ToolState::Running),
+    ];
+
     let script = HashMap::from([
         (
             "retry".into(),
@@ -919,7 +1018,7 @@ fn sample() -> Inside {
         ws: Workspace {
             repo: "/tmp/billing".into(),
             repo_name: "billing".into(),
-            tickets: vec![tax, pause, footer, speed, retry, search, archive],
+            tickets: vec![tax, pause, footer, speed, retry, search, archive, exports, csv, pdf, remind],
             usage: Usage {
                 tokens: 1_240_000,
                 limited_until: None,

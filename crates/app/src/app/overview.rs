@@ -3,8 +3,11 @@
 use super::code;
 use super::icons;
 use super::look::*;
-use super::parts::{Tone, asks, btn, busy, exact, finished, icon_btn, mark, ring, tail};
-use super::shell::{SIDEBAR, message_field, need};
+use super::parts::{
+    Group, Tone, asks, btn, busy, children_asking, exact, family_ring, finished, group, icon_btn,
+    mark, ring, tail, top_level,
+};
+use super::shell::{SIDEBAR, fold_button, message_field, need};
 use super::ticket::merge_button;
 use super::*;
 use gpui_kit::component::scroll::Scrollbar;
@@ -24,6 +27,28 @@ fn order(t: &Ticket) -> u8 {
     }
 }
 
+/// A parent sorts with its most urgent child.
+fn rank(ws: &Workspace, t: &Ticket) -> u8 {
+    if !t.is_parent() {
+        return order(t);
+    }
+    match group(ws, t) {
+        Some(Group::NeedsYou) => 0,
+        Some(Group::Ready) => 1,
+        Some(Group::Merged) => 3,
+        _ => 2,
+    }
+}
+
+fn grid(columns: u16, cards: Vec<AnyElement>) -> AnyElement {
+    div()
+        .grid()
+        .grid_cols(columns)
+        .gap(px(GAP))
+        .children(cards)
+        .into_any_element()
+}
+
 /// The message field at the bottom of a card.
 /// The well a card's message field sits in.
 fn message_box(field: impl IntoElement) -> Div {
@@ -41,8 +66,8 @@ fn message_box(field: impl IntoElement) -> Div {
 impl Shell {
     pub fn overview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ws = self.ws.clone();
-        let mut tickets: Vec<&Ticket> = ws.tickets.iter().collect();
-        tickets.sort_by_key(|t| order(t));
+        let mut tickets: Vec<&Ticket> = ws.tickets.iter().filter(|t| top_level(&ws, t)).collect();
+        tickets.sort_by_key(|t| rank(&ws, t));
         let side = self
             .panels
             .read(cx)
@@ -52,28 +77,128 @@ impl Shell {
             .unwrap_or(px(SIDEBAR));
         let room = f32::from(window.viewport_size().width - side) - 2. * EDGE + GAP;
         let columns = (room / (CARD_WIDTH + GAP)).floor().max(1.) as u16;
-        let cards: Vec<_> = tickets.iter().map(|t| self.card(t, window, cx)).collect();
+        // Cards on their own share a grid until a parent's group comes between them.
+        let mut sections: Vec<AnyElement> = vec![];
+        let mut loose: Vec<AnyElement> = vec![];
+        for t in tickets {
+            if t.is_parent() {
+                if !loose.is_empty() {
+                    sections.push(grid(columns, std::mem::take(&mut loose)));
+                }
+                sections.push(self.family(&ws, t, columns, window, cx));
+            } else {
+                loose.push(self.card(t, window, cx));
+            }
+        }
+        if !loose.is_empty() {
+            sections.push(grid(columns, loose));
+        }
         div()
             .relative()
             .size_full()
             .child(
                 div()
                     .id("cards")
+                    .test_support()
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.cards)
                     .child(
-                        div()
-                            .grid()
-                            .grid_cols(columns)
+                        v_flex()
                             .gap(px(GAP))
                             .p(px(EDGE))
                             .pb(px(92.))
-                            .children(cards),
+                            .children(sections),
                     ),
             )
             .child(Scrollbar::vertical(&self.cards))
             .children(self.next_bar(cx))
+    }
+
+    /// A parent as a header across the width, with its children's cards beneath unless folded.
+    fn family(
+        &mut self,
+        ws: &Workspace,
+        t: &Ticket,
+        columns: u16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = !self.folded.contains(&t.id);
+        let asking = children_asking(ws, t);
+        let header = h_flex()
+            .id(SharedString::from(format!("family-head-{}", t.id)))
+            .test_support()
+            .flex_none()
+            .w_full()
+            .gap(px(10.))
+            .pl(px(13.))
+            .pr(px(8.))
+            .py(px(8.))
+            .rounded(px(13.))
+            .bg(down(0xffffff12, 0xffffff08))
+            .border_1()
+            .border_color(c(0xffffff17))
+            .shadow(vec![drop_shadow(6., 18., 0x00000044)])
+            .child(family_ring("card", ws, t, cx))
+            .child(
+                gpui_kit::base::Button::new(SharedString::from(format!("open-{}", t.id)))
+                    .accessibility_label(format!("Open {}", t.title))
+                    .flex()
+                    .justify_start()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .line_height(px(20.))
+                            .text_size(px(14.5))
+                            .font_weight(WEIGHT_STRONG)
+                            .child(t.title.clone()),
+                    )
+                    .on_click(opens(&t.id, cx)),
+            )
+            .when(asking > 0, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c(PINK))
+                        .child(need(asking)),
+                )
+            })
+            .child(
+                div()
+                    .id(SharedString::from(format!("progress-{}", t.id)))
+                    .role(Role::Status)
+                    .test_support()
+                    .aria_label(t.status.clone())
+                    .flex_none()
+                    .text_size(px(12.5))
+                    .text_color(c(SOFT))
+                    .child(t.status.clone()),
+            )
+            .child(fold_button(
+                SharedString::from(format!("card-fold-{}", t.id)),
+                t,
+                open,
+                cx,
+            ));
+        let cards: Vec<AnyElement> = if open {
+            ws.children(t).map(|c| self.card(c, window, cx)).collect()
+        } else {
+            vec![]
+        };
+        v_flex()
+            .id(SharedString::from(format!("family-{}", t.id)))
+            .role(Role::Group)
+            .test_support()
+            .aria_label(t.title.clone())
+            .gap(px(12.))
+            .child(header)
+            .when(!cards.is_empty(), |d| d.child(grid(columns, cards)))
+            .into_any_element()
     }
 
     fn card(&mut self, t: &Ticket, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -163,6 +288,7 @@ impl Shell {
         v_flex()
             .id(SharedString::from(format!("card-{}", t.id)))
             .role(Role::Group)
+            .test_support()
             .aria_label(t.title.clone())
             .relative()
             .min_h(px(250.))

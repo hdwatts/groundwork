@@ -520,3 +520,107 @@ fn a_typed_message_never_allows_a_permission() {
     assert!(app.engine.diff(&id).unwrap().files.is_empty());
     assert!(app.t(&id).transcript.iter().any(|e| matches!(e, Entry::Claude(s) if s.contains("They said: yes, allow it"))));
 }
+
+impl App {
+    /// A shaped ticket split in two, built as the person saw it, with both children ready.
+    fn split(&mut self) -> (TicketId, Vec<TicketId>) {
+        let id = self.new_ticket("fake:split Two things at once.", true);
+        let wanted = id.clone();
+        self.until("a proposed split", move |w| {
+            w.tickets.iter().any(|t| t.id == wanted && t.split.len() == 2 && t.status == "Ready to build")
+        });
+        let parts = self.t(&id).split.clone();
+        self.engine.send(Command::Split(id.clone(), parts));
+        let wanted = id.clone();
+        self.until("both children ready", move |w| {
+            let children: Vec<&Ticket> = w.tickets.iter().filter(|t| t.parent.as_deref() == Some(wanted.as_str())).collect();
+            children.len() == 2 && children.iter().all(|t| t.state == State::Ready)
+        });
+        let children = self.t(&id).children.clone();
+        (id, children)
+    }
+}
+
+#[test]
+fn a_split_builds_each_child_in_its_own_worktree() {
+    let mut app = App::new(PASSES);
+    let (id, children) = app.split();
+    assert_eq!(children.len(), 2);
+    let a = app.t(&children[0]).clone();
+    let b = app.t(&children[1]).clone();
+    assert_eq!((a.parent.as_deref(), b.parent.as_deref()), (Some(id.as_str()), Some(id.as_str())));
+    assert_eq!(a.request, "fake:edit Add a line to the notes.");
+    assert_eq!(b.request, "fake:edit Add another line to the notes.");
+    assert!(a.approved && b.approved);
+    assert!(a.session.is_some() && b.session.is_some() && a.session != b.session);
+    let (pa, pb) = (a.place.clone().unwrap(), b.place.clone().unwrap());
+    assert_ne!(pa.path, pb.path);
+    assert_ne!(pa.branch, pb.branch);
+    assert_eq!(a.done_when[0].text, "The notes have two lines");
+    assert_eq!(a.done_when[0].check, Check::Command("test $(wc -l < notes.txt) -gt 1".into()));
+    assert_eq!(b.done_when[0].check, Check::Look);
+    // The repo's own checks hold for every child.
+    assert!(b.done_when.iter().any(|l| l.check == Check::Command("test $(wc -l < notes.txt) -gt 1".into())));
+    for child in &children {
+        let diff = app.engine.diff(child).unwrap();
+        assert_eq!(diff.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["notes.txt"]);
+    }
+    assert!(app.t(&id).split.is_empty());
+    assert_eq!(git(&app.repo(), &["worktree", "list"]).lines().count(), 3);
+}
+
+#[test]
+fn a_parent_is_merged_when_its_children_are() {
+    let mut app = App::new(PASSES);
+    let (id, children) = app.split();
+    let parent = app.t(&id).clone();
+    assert!(parent.place.is_none());
+    assert!(app.engine.diff(&id).unwrap().files.is_empty());
+    assert_eq!((parent.state, parent.status.as_str()), (State::Working, "0 of 2 merged"));
+    assert!(!parent.busy() && !parent.needs_you());
+
+    app.engine.send(Command::Merge(children[0].clone(), None));
+    app.state(&children[0], State::Merged);
+    app.status(&id, "1 of 2 merged");
+    assert_eq!(app.t(&id).state, State::Working);
+
+    // Nothing the person sends to the parent itself starts anything.
+    app.engine.send(Command::Say(id.clone(), "fake:edit Do it here.".into()));
+    app.engine.send(Command::Merge(id.clone(), None));
+    app.stays(&id, Duration::from_secs(1));
+    assert!(app.t(&id).place.is_none());
+
+    app.engine.send(Command::Discard(children[1].clone()));
+    app.until("the discard", |w| w.tickets.len() == 2);
+    app.state(&id, State::Merged);
+    assert!(app.t(&id).place.is_none());
+}
+
+#[test]
+fn discarding_a_parent_discards_its_children() {
+    let mut app = App::new(PASSES);
+    let (id, _) = app.split();
+    app.engine.send(Command::Discard(id));
+    app.until("all gone", |w| w.tickets.is_empty());
+    assert_eq!(git(&app.repo(), &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(git(&app.repo(), &["branch", "--list", "gw/*"]), "");
+}
+
+#[test]
+fn old_tickets_load_without_a_parent() {
+    let app = App::new("{}");
+    app.engine.quit();
+    let dir = app.dir.clone();
+    std::mem::forget(app);
+    // As saved before tickets could be split.
+    let old = r#"{
+  "id": "old-1", "title": "Old", "request": "Old work.", "state": "Ready", "approved": true,
+  "status": "Ready", "done_when": [], "transcript": [{ "You": "Old work." }], "question": null,
+  "by_claude": [], "comments": [], "place": null, "session": null, "created": 1, "tokens": 3
+}"#;
+    std::fs::write(dir.join("d/tickets/old-1.json"), old).unwrap();
+    let app = App::open(dir);
+    let t = app.t("old-1");
+    assert_eq!((t.title.as_str(), t.state), ("Old", State::Ready));
+    assert!(t.parent.is_none() && t.children.is_empty() && t.split.is_empty() && !t.is_parent());
+}

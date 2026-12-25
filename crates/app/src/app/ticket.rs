@@ -18,6 +18,8 @@ use gpui_kit::prelude::*;
 pub struct Shown {
     ticket: TicketId,
     lines: Vec<Line>,
+    /// A proposed split, which Build sends instead of the lines.
+    split: Vec<Part>,
     since: Instant,
     /// The lines changed while the person was looking.
     changed: bool,
@@ -30,6 +32,13 @@ pub fn can_build(t: &Ticket) -> bool {
 /// Running checks read the lines, so they stay as they are until then.
 pub fn can_edit(t: &Ticket) -> bool {
     !matches!(t.state, State::Checking | State::Merged)
+}
+
+pub fn same_split(a: &[Part], b: &[Part]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.request == b.request && same_lines(&a.done_when, &b.done_when))
 }
 
 pub fn same_lines(a: &[Line], b: &[Line]) -> bool {
@@ -111,7 +120,8 @@ impl Shell {
                                 )
                                 .child(Scrollbar::vertical(&list_state)),
                         )
-                        .child(self.composer(t, window, cx)),
+                        // A parent has no agent to talk to. Its children do the work.
+                        .when(!t.is_parent(), |d| d.child(self.composer(t, window, cx))),
                 ),
             )
             .child(
@@ -307,7 +317,7 @@ impl Shell {
         let same_ticket = self.shown.as_ref().is_some_and(|s| s.ticket == t.id);
         match &mut self.shown {
             // Results may move on, what would run may not.
-            Some(s) if same_ticket && same_lines(&s.lines, &t.done_when) => {
+            Some(s) if same_ticket && same_lines(&s.lines, &t.done_when) && same_split(&s.split, &t.split) => {
                 s.lines = t.done_when.clone()
             }
             _ => {
@@ -315,6 +325,7 @@ impl Shell {
                 self.shown = Some(Shown {
                     ticket: t.id.clone(),
                     lines: t.done_when.clone(),
+                    split: t.split.clone(),
                     since: now,
                     changed: same_ticket,
                 });
@@ -356,11 +367,47 @@ impl Shell {
             cx.notify();
             return;
         }
-        self.send(Command::Build(shown.ticket.clone(), shown.lines.clone()));
+        if shown.split.is_empty() {
+            self.send(Command::Build(shown.ticket.clone(), shown.lines.clone()));
+        } else {
+            self.send(Command::Split(shown.ticket.clone(), shown.split.clone()));
+        }
     }
 
     fn inspector(&mut self, t: &Ticket, cx: &mut Context<Self>) -> impl IntoElement {
         self.remember_lines(t, cx);
+        let ws = self.ws.clone();
+        let tickets = if t.is_parent() {
+            Some(self.children_list(&ws, t, cx))
+        } else if !t.split.is_empty() && can_build(t) {
+            Some(self.split_list(t, cx))
+        } else {
+            None
+        };
+        if let Some(tickets) = tickets {
+            return div()
+                .relative()
+                .size_full()
+                .bg(c(PANEL))
+                .border_l_1()
+                .border_color(c(0x00000077))
+                .child(
+                    v_flex()
+                        .id("inspector")
+                        .role(Role::Group)
+                        .test_support()
+                        .aria_label("Tickets")
+                        .size_full()
+                        .p(px(16.))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.inspector)
+                        .child(tickets.0)
+                        .child(tickets.1)
+                        .child(self.ticket_buttons(t, cx)),
+                )
+                .child(Scrollbar::vertical(&self.inspector))
+                .into_any_element();
+        }
         div()
             .relative()
             .size_full()
@@ -442,6 +489,83 @@ impl Shell {
                     }),
             )
             .child(Scrollbar::vertical(&self.inspector))
+            .into_any_element()
+    }
+
+    /// A parent's children, each opening its own ticket.
+    fn children_list(&self, ws: &Workspace, t: &Ticket, cx: &mut Context<Self>) -> (Div, Div) {
+        let list = v_flex().flex_none().children(ws.children(t).map(|child| {
+                let pink = parts::asks(child);
+                gpui_kit::base::Button::new(SharedString::from(format!("child-{}", child.id)))
+                    .accessibility_label(child.title.clone())
+                    .aria_description(child.status.clone())
+                    .flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(10.))
+                    .py(px(8.))
+                    .border_b_1()
+                    .border_color(c(LINE))
+                    .hover(|s| s.text_color(c(YOU)))
+                    .child(parts::ring("child", child, cx))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().font_weight(WEIGHT_MEDIUM).line_height(px(19.)).child(child.title.clone()))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.5))
+                                    .line_height(px(17.))
+                                    .text_color(c(if pink { PINK } else { SOFT }))
+                                    .child(child.status.clone()),
+                            ),
+                    )
+                    .on_click(opens(&child.id, cx))
+        }));
+        (tickets_heading(t.status.clone()), list)
+    }
+
+    /// The tickets an agent proposed. Every request and command is shown in full, because Build approves them.
+    fn split_list(&self, t: &Ticket, cx: &mut Context<Self>) -> (Div, Div) {
+        let list = v_flex().flex_none().children(t.split.iter().enumerate().map(|(i, part)| {
+                v_flex()
+                    .id(SharedString::from(format!("part-{i}")))
+                    .role(Role::Group)
+                    .test_support()
+                    .aria_label(part.request.clone())
+                    .py(px(10.))
+                    .gap(px(6.))
+                    .border_b_1()
+                    .border_color(c(LINE))
+                    .child(
+                        h_flex()
+                            .items_start()
+                            .gap(px(10.))
+                            .child(number(i + 1))
+                            .child(div().flex_1().min_w_0().font_weight(WEIGHT_MEDIUM).line_height(px(19.)).child(exact(&part.request))),
+                    )
+                    .children(part.done_when.iter().map(|l| {
+                        let (name, under) = line_text(l);
+                        h_flex()
+                            .items_start()
+                            .gap(px(10.))
+                            .pl(px(30.))
+                            .child(mark(&Outcome::NotRun).size(px(16.)).mt(px(2.)))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().text_size(px(13.)).line_height(px(19.)).child(name))
+                                    .children(under.map(|u| {
+                                        let d = div().text_size(px(12.)).line_height(px(17.)).text_color(c(SOFT));
+                                        if matches!(l.check, Check::Command(_)) { d.font_family(mono(cx)) } else { d }.child(u)
+                                    })),
+                            )
+                    }))
+        }));
+        (tickets_heading(t.split.len().to_string()), list)
     }
 
     fn line(&self, t: &Ticket, i: usize, l: &Line, cx: &mut Context<Self>) -> AnyElement {
@@ -541,9 +665,15 @@ impl Shell {
 
     fn ticket_buttons(&self, t: &Ticket, cx: &mut Context<Self>) -> impl IntoElement {
         let mut all = v_flex().flex_none().pt(px(14.)).gap(px(8.));
+        if t.is_parent() {
+            let id = t.id.clone();
+            return all.child(btn("discard", "Discard", Tone::Bad, cx).on_click(cx.listener(
+                move |this, _, window, cx| this.open_sheet(Sheet::Discard(id.clone()), window, cx),
+            )));
+        }
         if can_build(t) {
             let resume = t.state == State::Stopped && t.approved;
-            let ready = t.question.is_none() && (resume || !t.done_when.is_empty());
+            let ready = t.question.is_none() && (resume || !t.done_when.is_empty() || !t.split.is_empty());
             let wait = self.shown.as_ref().is_some_and(|s| s.changed) && !self.lines_read(cx);
             all = all.child(
                 usable(
@@ -608,7 +738,17 @@ pub fn line_text(l: &Line) -> (String, Option<String>) {
     (exact(&l.text), under)
 }
 
-/// Where the lines are among the inspector's children.
+fn tickets_heading(count: String) -> Div {
+    h_flex()
+        .flex_none()
+        .pb(px(4.))
+        .justify_between()
+        .gap(px(8.))
+        .child(heading("Tickets").flex_1())
+        .child(div().text_size(px(12.5)).text_color(c(SOFT)).child(count))
+}
+
+/// Where the lines, or the tickets, are among the inspector's children.
 const LINES: usize = 1;
 
 pub fn merge_button(
